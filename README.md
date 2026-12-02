@@ -1,5 +1,7 @@
 # Artwork Change Request to Revision Brief
 
+[![tests](https://github.com/ishitaag1/artwork-brief-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/ishitaag1/artwork-brief-assistant/actions/workflows/tests.yml)
+
 An assistant that reads a product team's everyday-language email **and the pack
 artwork itself**, works out everything on the pack that has to change — including
 the changes the email never mentions — asks when it is unsure, and produces a
@@ -242,6 +244,12 @@ the suite replaces with recorded replies from
 every enforcement pass, the grounding, the sorting, the wording rules — not a
 mock of it.
 
+The same suite runs in CI on Python 3.11, 3.12 and 3.13
+(`.github/workflows/tests.yml`). CI also asserts that no API key is present, and
+regenerates `samples/sample_output/` to check the committed brief has not drifted
+from the code — so the sample in this repo is always what the current code
+actually produces.
+
 ---
 
 ## Sample input and output
@@ -335,6 +343,7 @@ tools/
   make_sample_output.py         Generates samples/sample_output/ with no API key
 tests/                          229 tests, all runnable without an API key
 docs/pipeline.md                Stage-by-stage contract
+.github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
 ```
 
 To teach the assistant a new packaging dependency, edit
