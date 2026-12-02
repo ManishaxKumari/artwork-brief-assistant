@@ -8,6 +8,7 @@ and `Settings.describe()` deliberately reports only whether a key is present.
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,21 +108,66 @@ class Settings:
         }
 
 
-def sdk_is_installed(provider: str | None = None) -> bool:
-    """Is the provider's SDK importable in this interpreter?
+def check_sdk(provider: str | None = None) -> tuple[bool, str]:
+    """Really import the provider's SDK and report what happened.
 
-    Checked separately from the API key, because the two fail for completely
-    different reasons and need different fixes: one is a missing pip package,
-    the other a missing .env line.
+    An actual import is the only definitive test. `find_spec` can disagree with
+    it, and the Gemini SDK in particular lives under the shared `google`
+    namespace package, where an import can fail even though pip reports the
+    package as installed.
+
+    Returns (ok, detail). `detail` is a diagnosis, not just the raw error.
     """
-    import importlib.util
+    import importlib
+    from importlib.metadata import PackageNotFoundError, version
 
     provider = provider or SETTINGS.provider
-    module_name, _package = PROVIDER_SDKS[provider]
+    module_name, package = PROVIDER_SDKS[provider]
+
+    # Is it installed as far as pip is concerned, in THIS interpreter?
     try:
-        return importlib.util.find_spec(module_name) is not None
-    except (ImportError, ModuleNotFoundError, ValueError):
-        return False
+        installed_version = version(package)
+    except PackageNotFoundError:
+        installed_version = ""
+
+    try:
+        importlib.import_module(module_name)
+        return True, f"{package} {installed_version or '(version unknown)'}"
+    except ImportError as exc:
+        message = str(exc)
+
+        if not installed_version:
+            return False, (
+                f"{package} is not installed in this interpreter "
+                f"({sys.executable}).\n"
+                f"                     Install it with:  "
+                f'"{sys.executable}" -m pip install {package}'
+            )
+
+        # Installed per pip, but the import still fails. For the Gemini SDK
+        # that nearly always means the shared `google` namespace is broken:
+        # another google-* package, or a stray google/ folder, is shadowing it.
+        if module_name.startswith("google."):
+            return False, (
+                f"{package} {installed_version} is installed, but "
+                f"'{module_name}' cannot be imported:\n"
+                f"                     {message}\n"
+                f"                     The shared 'google' namespace is being "
+                f"shadowed. Usual fixes, in order:\n"
+                f'                       1. "{sys.executable}" -m pip uninstall -y google\n'
+                f'                       2. "{sys.executable}" -m pip install '
+                f"--force-reinstall --no-cache-dir {package}\n"
+                f"                       3. delete any 'google' folder sitting in the "
+                f"project directory"
+            )
+
+        return False, f"{package} {installed_version} is installed but fails to import: {message}"
+
+
+def sdk_is_installed(provider: str | None = None) -> bool:
+    """True when the provider's SDK imports cleanly."""
+    ok, _detail = check_sdk(provider)
+    return ok
 
 
 def sdk_install_hint(provider: str | None = None) -> str:
@@ -169,7 +215,19 @@ SETTINGS = Settings.load()
 
 def diagnose() -> list[str]:
     """Human-readable report on the current configuration."""
-    lines: list[str] = ["Artwork Brief Assistant - configuration check", ""]
+    in_venv = sys.prefix != sys.base_prefix
+    lines: list[str] = [
+        "Artwork Brief Assistant - configuration check",
+        "",
+        f"  python           : {sys.executable}",
+        f"  virtualenv       : {'yes' if in_venv else 'NO - packages went somewhere else'}",
+    ]
+    if not in_venv:
+        lines.append(
+            "                     Activate it first, or run commands as "
+            ".venv\\Scripts\\python.exe -m ..."
+        )
+    lines.append("")
 
     # 1. Is there a .env file at all?
     if _ENV_PATH.exists():
@@ -249,28 +307,27 @@ def diagnose() -> list[str]:
                 f"{settings.provider}, so it is not being used"
             )
 
-    # 4. Is the provider's SDK actually installed?
+    # 4. Is the provider's SDK actually importable HERE?
     module_name, package = PROVIDER_SDKS[settings.provider]
-    sdk_present = sdk_is_installed(settings.provider)
-    lines.append(
-        f"  {package + ' SDK':<17}: {'installed' if sdk_present else 'NOT INSTALLED'}"
-    )
+    sdk_present, sdk_detail = check_sdk(settings.provider)
+    lines.append(f"  {package + ' SDK':<17}: {'OK - ' + sdk_detail if sdk_present else 'BROKEN'}")
+    if not sdk_present:
+        lines.append(f"                     {sdk_detail}")
 
     # 5. The verdict. Both the key and the SDK are required.
     lines.append("")
     if key_present and sdk_present:
         lines.append(f"  READY. Calls will go to {settings.provider} ({settings.model_id}).")
     elif not sdk_present:
-        lines.append(f"  NOT READY: the {package} package is not installed.")
+        lines.append(f"  NOT READY: the {package} SDK cannot be imported.")
         lines.append("")
-        lines.append("  Install it with:")
-        lines.append(f"      pip install -r requirements.txt     (installs everything)")
-        lines.append(f"      pip install {package}{'':<10}  (just this one)")
+        lines.append("  " + sdk_detail.replace("\n                     ", "\n  "))
         lines.append("")
         lines.append(
-            "  If you installed requirements before switching provider, the SDK was "
-            "not\n  in requirements.txt yet - re-run the first command."
+            "  Always install and run with the SAME interpreter. On Windows that means:"
         )
+        lines.append("      .venv\\Scripts\\python.exe -m pip install -r requirements.txt")
+        lines.append("      .venv\\Scripts\\python.exe -m streamlit run app.py")
         if not key_present:
             lines.append("")
             lines.append(f"  Also: {env_var} is not set - see below.")

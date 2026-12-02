@@ -562,32 +562,69 @@ class TestConfigDoctor:
         assert "LLM_PROVIDER is absent" in report
         assert "left blank" in report
 
-    def test_it_reports_a_missing_sdk_and_refuses_to_say_ready(self, monkeypatch):
-        """The doctor used to say READY with the SDK absent - the next thing the
-        user hit was an ImportError at analyse time."""
-        import importlib.util
+    @staticmethod
+    def _break_import(monkeypatch, module_name: str):
+        """Make one module fail to import, as a shadowed namespace would."""
+        import importlib
 
+        real_import_module = importlib.import_module
+
+        def fake(name, *args, **kwargs):
+            if name == module_name:
+                raise ImportError(f"No module named {name!r}")
+            return real_import_module(name, *args, **kwargs)
+
+        monkeypatch.setattr(importlib, "import_module", fake)
+
+    def test_it_refuses_to_say_ready_when_the_sdk_will_not_import(self, monkeypatch):
+        """The doctor used to say READY with the SDK unusable - the next thing
+        the user hit was an ImportError at analyse time."""
         import src.config as config
 
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("GEMINI_API_KEY", "a-key")
-        real_find_spec = importlib.util.find_spec
-        monkeypatch.setattr(
-            importlib.util,
-            "find_spec",
-            lambda name, *a, **k: None if name == "google.genai" else real_find_spec(name, *a, **k),
-        )
+        self._break_import(monkeypatch, "google.genai")
+
         report = "\n".join(config.diagnose())
-        assert "google-genai SDK : NOT INSTALLED" in report
+        assert "google-genai SDK : BROKEN" in report
         assert "NOT READY" in report
-        assert "pip install -r requirements.txt" in report
         assert "READY. Calls will go to" not in report
 
-    def test_the_installed_sdk_is_detected(self, monkeypatch):
-        from src.config import sdk_is_installed
+    def test_a_shadowed_google_namespace_is_diagnosed_not_just_reported(
+        self, monkeypatch
+    ):
+        """pip says installed but the import fails: that is the `google`
+        namespace being shadowed, and it needs different advice from a plain
+        missing package."""
+        import src.config as config
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        self._break_import(monkeypatch, "google.genai")
+
+        ok, detail = config.check_sdk("gemini")
+        assert ok is False
+        assert "namespace is being shadowed" in detail
+        assert "uninstall -y google" in detail
+        assert "force-reinstall" in detail
+
+    def test_the_report_names_the_interpreter_and_venv_state(self, monkeypatch):
+        """Installing into one Python and running under another is the single
+        commonest cause of all of this, so the report must show which is which."""
+        import sys
+
+        import src.config as config
+
+        report = "\n".join(config.diagnose())
+        assert sys.executable in report
+        assert "virtualenv" in report
+
+    def test_the_installed_sdk_is_detected(self):
+        from src.config import check_sdk, sdk_is_installed
 
         assert sdk_is_installed("gemini") is True
         assert sdk_is_installed("anthropic") is True
+        ok, detail = check_sdk("gemini")
+        assert ok and "google-genai" in detail
 
     def test_the_install_hint_names_the_right_package(self):
         from src.config import sdk_install_hint
