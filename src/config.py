@@ -15,7 +15,12 @@ from dotenv import load_dotenv
 
 # Load .env from the repo root if present. Real environment variables win.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(_REPO_ROOT / ".env", override=False)
+_ENV_PATH = _REPO_ROOT / ".env"
+load_dotenv(_ENV_PATH, override=False)
+
+# Names people end up with instead of ".env". Notepad silently appends .txt,
+# and "copy .env.example .env" is easy to skip. Checked by the doctor below.
+_NEAR_MISS_NAMES = (".env.txt", ".env.env", "env", "env.txt", ".ENV", ".env.local")
 
 # One default model per provider, so switching provider does not leave a
 # Claude model id pointed at Gemini (or the reverse).
@@ -115,3 +120,102 @@ def require_api_key(provider: str | None = None) -> str:
 
 
 SETTINGS = Settings.load()
+
+
+# --------------------------------------------------------------------------
+# Doctor:  python -m src.config
+# --------------------------------------------------------------------------
+#
+# Diagnoses the single most common setup problem - the app runs as the wrong
+# provider, or cannot see the key - and says exactly what to do about it.
+# Never prints a key value, only whether one is present.
+
+
+def diagnose() -> list[str]:
+    """Human-readable report on the current configuration."""
+    lines: list[str] = ["Artwork Brief Assistant - configuration check", ""]
+
+    # 1. Is there a .env file at all?
+    if _ENV_PATH.exists():
+        lines.append(f"  .env file        : found at {_ENV_PATH}")
+    else:
+        lines.append(f"  .env file        : NOT FOUND (expected at {_ENV_PATH})")
+        found_near_miss = [
+            name for name in _NEAR_MISS_NAMES if (_REPO_ROOT / name).exists()
+        ]
+        if found_near_miss:
+            lines.append(
+                f"                     but these look like a misnamed .env: "
+                f"{', '.join(found_near_miss)}"
+            )
+            lines.append(
+                "                     Windows hides extensions and Notepad adds .txt - "
+                "rename it to exactly .env"
+            )
+
+    # 2. Which provider is active, and was it chosen or defaulted?
+    chosen = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if chosen:
+        lines.append(f"  LLM_PROVIDER     : {chosen}")
+    else:
+        lines.append(
+            "  LLM_PROVIDER     : not set, so defaulting to 'anthropic' (the PAID one)"
+        )
+
+    try:
+        settings = Settings.load()
+    except UnknownProvider as exc:
+        lines += ["", f"  PROBLEM: {exc}"]
+        return lines
+
+    lines.append(f"  provider in use  : {settings.provider}")
+    lines.append(f"  model            : {settings.model_id}")
+
+    # 3. Is that provider's key present?
+    env_var, console_url = PROVIDER_KEYS[settings.provider]
+    key_present = has_api_key(settings.provider)
+    lines.append(f"  {env_var:<17}: {'set' if key_present else 'NOT SET'}")
+
+    # Mention a key for the other provider, which is a common mix-up.
+    for provider, (other_var, _) in PROVIDER_KEYS.items():
+        if provider != settings.provider and os.environ.get(other_var, "").strip():
+            lines.append(
+                f"  note             : {other_var} is set, but LLM_PROVIDER="
+                f"{settings.provider}, so it is not being used"
+            )
+
+    # 4. The verdict.
+    lines.append("")
+    if key_present:
+        lines.append(f"  READY. Calls will go to {settings.provider} ({settings.model_id}).")
+    else:
+        lines.append(f"  NOT READY: {env_var} is missing.")
+        lines.append("")
+        lines.append("  To fix, put these two lines in .env (in the repo root):")
+        if settings.provider == "gemini":
+            lines.append("      LLM_PROVIDER=gemini")
+            lines.append("      GEMINI_API_KEY=<your key>")
+        else:
+            lines.append("      LLM_PROVIDER=anthropic")
+            lines.append("      ANTHROPIC_API_KEY=<your key>")
+        lines.append(f"  Get a key at {console_url}")
+        lines.append("")
+        lines.append(
+            "  Then RESTART Streamlit. Settings are read once at startup, so editing "
+            ".env\n  while it is running changes nothing."
+        )
+
+    lines.append("")
+    lines.append("  No API key is needed for:  python -m pytest")
+    lines.append("                             python -m tools.make_sample_output")
+    return lines
+
+
+def _main() -> int:
+    report = diagnose()
+    print("\n".join(report))
+    return 0 if any("READY." in line and "NOT READY" not in line for line in report) else 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(_main())

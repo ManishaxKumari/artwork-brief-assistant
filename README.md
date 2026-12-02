@@ -196,6 +196,17 @@ LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+Check your setup at any time with:
+
+```bash
+python -m src.config
+```
+
+It reports which provider is active, whether the key it needs is present, and
+whether `.env` was found at all — including the common case where Windows has
+saved it as `.env.txt`. It never prints the key itself, so the output is safe to
+paste when asking for help.
+
 Leave `MODEL_ID` blank to take the provider's default. Gemini model ids change
 often, so if you set one, copy it from
 [aistudio.google.com](https://aistudio.google.com) rather than from a tutorial.
@@ -237,7 +248,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-229 tests, and **they all run with no API key and no network**: every stage
+235 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -341,7 +352,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          229 tests, all runnable without an API key
+tests/                          235 tests, all runnable without an API key
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
 ```

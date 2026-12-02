@@ -450,3 +450,71 @@ class TestWholePipelineThroughGemini:
         assert images, "no page image was sent to Gemini"
         assert all(item["mime_type"] == "image/png" for item in images)
         assert all(item["data"] for item in images)
+
+
+class TestConfigDoctor:
+    """`python -m src.config` must name the ACTIVE provider's key, not Anthropic's.
+
+    The bug this guards: the setup message was hardcoded to ANTHROPIC_API_KEY,
+    so a user running on the free Gemini tier was told to go and buy credit at
+    the Anthropic console.
+    """
+
+    def test_it_names_the_gemini_key_when_gemini_is_active(self, monkeypatch):
+        from src.config import diagnose
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        report = "\n".join(diagnose())
+        assert "GEMINI_API_KEY" in report
+        assert "NOT READY" in report
+        assert "aistudio.google.com" in report
+        assert "console.anthropic.com" not in report
+
+    def test_it_warns_that_an_unset_provider_defaults_to_the_paid_one(self, monkeypatch):
+        from src.config import diagnose
+
+        monkeypatch.delenv("LLM_PROVIDER", raising=False)
+        report = "\n".join(diagnose())
+        assert "defaulting to 'anthropic'" in report
+        assert "PAID" in report
+
+    def test_it_flags_a_key_set_for_the_other_provider(self, monkeypatch):
+        """A very easy mix-up: LLM_PROVIDER=gemini but only the Claude key filled in."""
+        from src.config import diagnose
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-whatever")
+        report = "\n".join(diagnose())
+        assert "is set, but LLM_PROVIDER=gemini" in report
+
+    def test_it_reports_ready_when_the_key_is_present(self, monkeypatch):
+        from src.config import diagnose
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "a-key")
+        report = "\n".join(diagnose())
+        assert "READY." in report
+        assert "NOT READY" not in report
+
+    def test_it_never_prints_the_key_itself(self, monkeypatch):
+        """The doctor is something users paste into chat when asking for help."""
+        from src.config import diagnose
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "super-secret-value-12345")
+        report = "\n".join(diagnose())
+        assert "super-secret-value-12345" not in report
+        assert "set" in report
+
+    def test_it_detects_a_misnamed_env_file(self, monkeypatch, tmp_path):
+        """Windows hides extensions and Notepad saves .env as .env.txt."""
+        import src.config as config
+
+        monkeypatch.setattr(config, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(config, "_ENV_PATH", tmp_path / ".env")
+        (tmp_path / ".env.txt").write_text("LLM_PROVIDER=gemini\n")
+        report = "\n".join(config.diagnose())
+        assert "misnamed .env" in report
+        assert ".env.txt" in report

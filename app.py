@@ -31,7 +31,7 @@ from src.brief import (
     protect_to_dataframe,
     rows_to_records,
 )
-from src.config import SETTINGS, has_api_key
+from src.config import PROVIDER_KEYS, SETTINGS, MissingAPIKey, has_api_key
 from src.ingest import load_artwork_bytes
 from src.models import ImpactResult
 from src.pipeline import analyse
@@ -72,9 +72,24 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
         st.header("1. Inputs")
 
         if not has_api_key():
+            # Name the variable the ACTIVE provider actually needs - saying
+            # "ANTHROPIC_API_KEY" to someone running on Gemini sends them to
+            # the wrong console, and to a paid one at that.
+            env_var, console_url = PROVIDER_KEYS[SETTINGS.provider]
             st.error(
-                "ANTHROPIC_API_KEY is not set. Copy `.env.example` to `.env`, add your "
-                "key from console.anthropic.com, then restart Streamlit."
+                f"**{env_var} is not set**, so analysis will fail.\n\n"
+                f"LLM_PROVIDER is currently `{SETTINGS.provider}`. Put these two lines "
+                f"in a file called `.env` in the project folder, then **restart "
+                f"Streamlit** (settings are read once at startup):\n\n"
+                f"```\nLLM_PROVIDER={SETTINGS.provider}\n{env_var}=your-key-here\n```\n\n"
+                f"Get a key at {console_url}"
+                + (
+                    "  \n*(Gemini has a free tier - no card needed.)*"
+                    if SETTINGS.provider == "gemini"
+                    else "  \n*(No free tier. For a free run instead, set "
+                         "`LLM_PROVIDER=gemini`.)*"
+                )
+                + "\n\nRun `python -m src.config` in a terminal to check your setup."
             )
 
         upload = st.file_uploader(
@@ -520,7 +535,16 @@ def main() -> None:
             st.code(st.session_state["error"])
 
     if analyse_clicked:
-        if artwork_bytes is None:
+        env_var, console_url = PROVIDER_KEYS[SETTINGS.provider]
+        if not has_api_key():
+            # Caught here so the user gets an instruction, not a stack trace.
+            st.session_state["error"] = (
+                f"Cannot analyse: {env_var} is not set (LLM_PROVIDER="
+                f"{SETTINGS.provider}). Add it to .env and restart Streamlit - see the "
+                f"sidebar, or run `python -m src.config` to check your setup. "
+                f"No key is needed for `python -m tools.make_sample_output`."
+            )
+        elif artwork_bytes is None:
             st.session_state["error"] = "Upload the pack artwork first."
         elif not email_text.strip():
             st.session_state["error"] = "Paste or upload the product-team email first."
@@ -566,6 +590,9 @@ def _run_analysis(artwork_bytes: bytes, name: str, email_text: str, change_count
             artwork=artwork,
         )
         st.session_state["error"] = None
+    except MissingAPIKey as exc:
+        # Not a bug - just an unconfigured key. Show the instruction, not a trace.
+        st.session_state["error"] = str(exc)
     except Exception as exc:  # noqa: BLE001 - friendly message, detail in expander
         st.session_state["error"] = (
             f"{type(exc).__name__}: {exc}\n\n{traceback.format_exc(limit=3)}"
