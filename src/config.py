@@ -314,12 +314,23 @@ def diagnose() -> list[str]:
     if not sdk_present:
         lines.append(f"                     {sdk_detail}")
 
-    # 5. The verdict. Both the key and the SDK are required.
+    # 5. The verdict goes LAST, and nothing is printed after it.
+    # In a short terminal the top of the output scrolls away, so the one line
+    # the user most needs must be the one that survives.
     lines.append("")
+    lines.append("  No API key is needed for:  python -m pytest")
+    lines.append("                             python -m tools.make_sample_output")
+    lines.append("")
+    lines.append("  " + "-" * 60)
     if key_present and sdk_present:
-        lines.append(f"  READY. Calls will go to {settings.provider} ({settings.model_id}).")
+        lines.append(
+            f"  RESULT: READY. Calls will go to {settings.provider} ({settings.model_id})."
+        )
+        lines.append(
+            f"  Start the app with:  .venv\\Scripts\\python.exe -m streamlit run app.py"
+        )
     elif not sdk_present:
-        lines.append(f"  NOT READY: the {package} SDK cannot be imported.")
+        lines.append(f"  RESULT: NOT READY - the {package} SDK cannot be imported.")
         lines.append("")
         lines.append("  " + sdk_detail.replace("\n                     ", "\n  "))
         lines.append("")
@@ -335,7 +346,7 @@ def diagnose() -> list[str]:
             lines.append(f"      LLM_PROVIDER={settings.provider}")
             lines.append(f"      {env_var}=<your key>")
     else:
-        lines.append(f"  NOT READY: {env_var} is missing.")
+        lines.append(f"  RESULT: NOT READY - {env_var} is missing.")
         lines.append("")
         lines.append("  To fix, put these two lines in .env (in the repo root):")
         if settings.provider == "gemini":
@@ -351,16 +362,17 @@ def diagnose() -> list[str]:
             ".env\n  while it is running changes nothing."
         )
 
-    lines.append("")
-    lines.append("  No API key is needed for:  python -m pytest")
-    lines.append("                             python -m tools.make_sample_output")
     return lines
 
 
 def _main() -> int:
     report = diagnose()
     print("\n".join(report))
-    return 0 if any("READY." in line and "NOT READY" not in line for line in report) else 1
+    print(
+        "\n  (Short terminal? Save the whole report with:  "
+        "python -m src.config > check.txt)"
+    )
+    return 0 if any(line.startswith("  RESULT: READY.") for line in report) else 1
 
 
 if __name__ == "__main__":  # pragma: no cover
