@@ -561,3 +561,36 @@ class TestConfigDoctor:
         report = "\n".join(config.diagnose())
         assert "LLM_PROVIDER is absent" in report
         assert "left blank" in report
+
+    def test_it_reports_a_missing_sdk_and_refuses_to_say_ready(self, monkeypatch):
+        """The doctor used to say READY with the SDK absent - the next thing the
+        user hit was an ImportError at analyse time."""
+        import importlib.util
+
+        import src.config as config
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "a-key")
+        real_find_spec = importlib.util.find_spec
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **k: None if name == "google.genai" else real_find_spec(name, *a, **k),
+        )
+        report = "\n".join(config.diagnose())
+        assert "google-genai SDK : NOT INSTALLED" in report
+        assert "NOT READY" in report
+        assert "pip install -r requirements.txt" in report
+        assert "READY. Calls will go to" not in report
+
+    def test_the_installed_sdk_is_detected(self, monkeypatch):
+        from src.config import sdk_is_installed
+
+        assert sdk_is_installed("gemini") is True
+        assert sdk_is_installed("anthropic") is True
+
+    def test_the_install_hint_names_the_right_package(self):
+        from src.config import sdk_install_hint
+
+        assert sdk_install_hint("gemini") == "pip install google-genai"
+        assert sdk_install_hint("anthropic") == "pip install anthropic"

@@ -31,8 +31,16 @@ from src.brief import (
     protect_to_dataframe,
     rows_to_records,
 )
-from src.config import PROVIDER_KEYS, SETTINGS, MissingAPIKey, has_api_key
+from src.config import (
+    PROVIDER_KEYS,
+    SETTINGS,
+    MissingAPIKey,
+    has_api_key,
+    sdk_install_hint,
+    sdk_is_installed,
+)
 from src.ingest import load_artwork_bytes
+from src.llm import LLMError
 from src.models import ImpactResult
 from src.pipeline import analyse
 from src.stages.impact import coverage_report
@@ -70,6 +78,16 @@ def reset() -> None:
 def sidebar() -> tuple[bytes | None, str, str, int, bool]:
     with st.sidebar:
         st.header("1. Inputs")
+
+        if not sdk_is_installed():
+            # A different failure from a missing key, with a different fix.
+            st.error(
+                f"**The {SETTINGS.provider} SDK is not installed**, so analysis will "
+                f"fail.\n\nInstall it and restart Streamlit:\n\n"
+                f"```\npip install -r requirements.txt\n```\n\n"
+                f"or just `{sdk_install_hint()}`. If you installed requirements "
+                f"before switching provider, the SDK was not in the list yet."
+            )
 
         if not has_api_key():
             # Name the variable the ACTIVE provider actually needs - saying
@@ -536,7 +554,13 @@ def main() -> None:
 
     if analyse_clicked:
         env_var, console_url = PROVIDER_KEYS[SETTINGS.provider]
-        if not has_api_key():
+        if not sdk_is_installed():
+            st.session_state["error"] = (
+                f"Cannot analyse: the {SETTINGS.provider} SDK is not installed. "
+                f"Run `pip install -r requirements.txt` (or `{sdk_install_hint()}`) "
+                f"and restart Streamlit. Run `python -m src.config` to check your setup."
+            )
+        elif not has_api_key():
             # Caught here so the user gets an instruction, not a stack trace.
             st.session_state["error"] = (
                 f"Cannot analyse: {env_var} is not set (LLM_PROVIDER="
@@ -590,6 +614,9 @@ def _run_analysis(artwork_bytes: bytes, name: str, email_text: str, change_count
             artwork=artwork,
         )
         st.session_state["error"] = None
+    except LLMError as exc:
+        # Includes the "SDK not installed" case - an instruction, not a trace.
+        st.session_state["error"] = str(exc)
     except MissingAPIKey as exc:
         # Not a bug - just an unconfigured key. Show the instruction, not a trace.
         st.session_state["error"] = str(exc)

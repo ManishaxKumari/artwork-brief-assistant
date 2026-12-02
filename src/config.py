@@ -42,6 +42,14 @@ PROVIDER_KEYS = {
 
 PROVIDERS = tuple(PROVIDER_KEYS)
 
+# The SDK each provider needs: import name -> pip package. Neither is a hard
+# dependency of the other, so a Claude-only install must still work and vice
+# versa - which means "is it installed?" is a real question the doctor must ask.
+PROVIDER_SDKS = {
+    "anthropic": ("anthropic", "anthropic"),
+    "gemini": ("google.genai", "google-genai"),
+}
+
 
 class MissingAPIKey(RuntimeError):
     """Raised with an actionable message instead of a bare KeyError."""
@@ -97,6 +105,30 @@ class Settings:
             "cache": "on" if self.enable_cache else "off",
             "api_key": "set" if has_api_key() else "MISSING",
         }
+
+
+def sdk_is_installed(provider: str | None = None) -> bool:
+    """Is the provider's SDK importable in this interpreter?
+
+    Checked separately from the API key, because the two fail for completely
+    different reasons and need different fixes: one is a missing pip package,
+    the other a missing .env line.
+    """
+    import importlib.util
+
+    provider = provider or SETTINGS.provider
+    module_name, _package = PROVIDER_SDKS[provider]
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ModuleNotFoundError, ValueError):
+        return False
+
+
+def sdk_install_hint(provider: str | None = None) -> str:
+    """The exact command to install the missing SDK."""
+    provider = provider or SETTINGS.provider
+    _module_name, package = PROVIDER_SDKS[provider]
+    return f"pip install {package}"
 
 
 def has_api_key(provider: str | None = None) -> bool:
@@ -217,10 +249,34 @@ def diagnose() -> list[str]:
                 f"{settings.provider}, so it is not being used"
             )
 
-    # 4. The verdict.
+    # 4. Is the provider's SDK actually installed?
+    module_name, package = PROVIDER_SDKS[settings.provider]
+    sdk_present = sdk_is_installed(settings.provider)
+    lines.append(
+        f"  {package + ' SDK':<17}: {'installed' if sdk_present else 'NOT INSTALLED'}"
+    )
+
+    # 5. The verdict. Both the key and the SDK are required.
     lines.append("")
-    if key_present:
+    if key_present and sdk_present:
         lines.append(f"  READY. Calls will go to {settings.provider} ({settings.model_id}).")
+    elif not sdk_present:
+        lines.append(f"  NOT READY: the {package} package is not installed.")
+        lines.append("")
+        lines.append("  Install it with:")
+        lines.append(f"      pip install -r requirements.txt     (installs everything)")
+        lines.append(f"      pip install {package}{'':<10}  (just this one)")
+        lines.append("")
+        lines.append(
+            "  If you installed requirements before switching provider, the SDK was "
+            "not\n  in requirements.txt yet - re-run the first command."
+        )
+        if not key_present:
+            lines.append("")
+            lines.append(f"  Also: {env_var} is not set - see below.")
+            lines.append("  To fix, put these two lines in .env (in the repo root):")
+            lines.append(f"      LLM_PROVIDER={settings.provider}")
+            lines.append(f"      {env_var}=<your key>")
     else:
         lines.append(f"  NOT READY: {env_var} is missing.")
         lines.append("")
