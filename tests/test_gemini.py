@@ -631,3 +631,95 @@ class TestConfigDoctor:
 
         assert sdk_install_hint("gemini") == "pip install google-genai"
         assert sdk_install_hint("anthropic") == "pip install anthropic"
+
+    @pytest.mark.parametrize(
+        "model_id",
+        ["gemini-1.5-pro", "gemini-2.5-flash", "gemini-2.0-flash-lite"],
+    )
+    def test_a_retired_gemini_family_is_caught_before_the_request(self, model_id):
+        """These return a bare 404 that names no cause. Catch them locally."""
+        from src.config import check_model
+
+        ok, note = check_model("gemini", model_id)
+        assert ok is False
+        assert "retired" in note
+        assert "gemini-3.8-flash" in note
+
+    def test_a_claude_model_id_under_gemini_is_caught(self):
+        """Switching LLM_PROVIDER but leaving MODEL_ID behind."""
+        from src.config import check_model
+
+        ok, note = check_model("gemini", "claude-sonnet-5-5")
+        assert ok is False
+        assert "Anthropic model" in note
+
+    def test_a_gemini_model_id_under_anthropic_is_caught(self):
+        from src.config import check_model
+
+        ok, note = check_model("anthropic", "gemini-3.8-flash")
+        assert ok is False
+        assert "does not look like an Anthropic model id" in note
+
+    @pytest.mark.parametrize(
+        ("provider", "model_id"),
+        [
+            ("gemini", "gemini-3.8-flash"),
+            ("gemini", "gemini-3.5-flash-lite"),
+            ("gemini", "gemma-4-31b-it"),
+            ("anthropic", "claude-sonnet-5-5"),
+            ("anthropic", "claude-opus-5"),
+        ],
+    )
+    def test_current_model_ids_pass(self, provider, model_id):
+        from src.config import check_model
+
+        ok, note = check_model(provider, model_id)
+        assert ok is True, note
+
+    def test_the_doctor_blocks_ready_on_a_bad_model_id(self, monkeypatch):
+        import src.config as config
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "a-key")
+        monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
+        report = "\n".join(config.diagnose())
+        assert "RESULT: NOT READY - the model id is wrong." in report
+        assert "set by MODEL_ID" in report
+
+    def test_the_doctor_says_whether_the_model_was_chosen_or_defaulted(self, monkeypatch):
+        import src.config as config
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.delenv("MODEL_ID", raising=False)
+        assert "(provider default)" in "\n".join(config.diagnose())
+
+
+class TestGeminiErrorHints:
+    """A bare API error should come with the fix attached."""
+
+    def test_a_model_not_found_error_says_to_clear_model_id(self):
+        from src.llm import _gemini_error_hint
+
+        hint = _gemini_error_hint(
+            Exception("Error code: 404 - Model 'gemini-1.5-pro' not found."),
+            "gemini-1.5-pro",
+        )
+        assert "MODEL_ID" in hint
+        assert "aistudio.google.com" in hint
+
+    def test_a_rejected_key_points_at_the_key_page(self):
+        from src.llm import _gemini_error_hint
+
+        hint = _gemini_error_hint(Exception("401 UNAUTHENTICATED: API key not valid"), "m")
+        assert "GEMINI_API_KEY" in hint
+
+    def test_a_permission_error_suggests_the_free_default_model(self):
+        from src.llm import _gemini_error_hint
+
+        hint = _gemini_error_hint(Exception("403 PERMISSION_DENIED"), "gemini-4-carbon")
+        assert "free tier" in hint
+
+    def test_an_unrecognised_error_adds_nothing(self):
+        from src.llm import _gemini_error_hint
+
+        assert _gemini_error_hint(Exception("something odd happened"), "m") == ""

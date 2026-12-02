@@ -356,7 +356,10 @@ def _call_gemini_with_retries(request: dict[str, Any], tool_name: str) -> dict[s
             raise  # our own error - not an API failure, do not retry
         except Exception as exc:  # SDK error classes vary between versions
             if not _gemini_is_retryable(exc):
-                raise LLMError(f"{tool_name}: Gemini rejected the request: {exc}") from exc
+                raise LLMError(
+                    f"{tool_name}: Gemini rejected the request: {exc}"
+                    f"{_gemini_error_hint(exc, payload['model'])}"
+                ) from exc
             last_error = exc
             if attempt == MAX_ATTEMPTS:
                 break
@@ -372,6 +375,31 @@ def _call_gemini_with_retries(request: dict[str, Any], tool_name: str) -> dict[s
         f"{tool_name}: Gemini did not respond after {MAX_ATTEMPTS} attempts "
         f"({type(last_error).__name__}: {last_error}).{hint}"
     )
+
+
+def _gemini_error_hint(exc: Exception, model: str) -> str:
+    """Turn a bare API error into something the user can act on."""
+    text = str(exc).lower()
+
+    if "not found" in text or "not_found" in text or "404" in text:
+        return (
+            f"\n\nThe model '{model}' was rejected. Model ids change often and old "
+            f"ones are retired. Remove the MODEL_ID line from your .env to use the "
+            f"default ({SETTINGS.model_id if SETTINGS.model_id else 'provider default'}), "
+            f"or copy a current id from https://aistudio.google.com. "
+            f"Run `python -m src.config` to check."
+        )
+    if "api key" in text or "api_key" in text or "unauthenticated" in text or "401" in text:
+        return (
+            "\n\nThe key was rejected. Check GEMINI_API_KEY in .env against "
+            "https://aistudio.google.com/api-keys, then restart."
+        )
+    if "permission" in text or "403" in text:
+        return (
+            "\n\nAccess denied for this model. It may not be on the free tier - try "
+            "clearing MODEL_ID in .env to use the default free model."
+        )
+    return ""
 
 
 def _parse_gemini_json(interaction: Any, tool_name: str) -> dict[str, Any]:

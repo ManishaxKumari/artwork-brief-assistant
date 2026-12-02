@@ -108,6 +108,46 @@ class Settings:
         }
 
 
+# Gemini families that have been retired. Calling one returns a 404 that names
+# no cause, so it is worth catching before the request is ever sent.
+_RETIRED_GEMINI_PREFIXES = ("gemini-1.", "gemini-2.")
+
+
+def check_model(provider: str, model_id: str) -> tuple[bool, str]:
+    """Does this model id plausibly belong to this provider, and still exist?
+
+    Cannot confirm a model is available to a given key - only the API knows
+    that - but it catches the two mistakes that produce a baffling 404:
+    a model id from the other provider, and a retired Gemini family.
+    """
+    model = model_id.strip().lower()
+
+    if provider == "gemini":
+        if model.startswith("claude"):
+            return False, (
+                f"'{model_id}' is an Anthropic model, but LLM_PROVIDER=gemini. "
+                f"Clear MODEL_ID in .env to use {DEFAULT_MODELS['gemini']}."
+            )
+        if model.startswith(_RETIRED_GEMINI_PREFIXES):
+            return False, (
+                f"'{model_id}' is a retired Gemini family and will return 404. "
+                f"Clear MODEL_ID in .env to use {DEFAULT_MODELS['gemini']}."
+            )
+        if not model.startswith(("gemini-", "gemma-")):
+            return False, (
+                f"'{model_id}' does not look like a Gemini model id. "
+                f"Clear MODEL_ID in .env to use {DEFAULT_MODELS['gemini']}."
+            )
+
+    if provider == "anthropic" and not model.startswith("claude"):
+        return False, (
+            f"'{model_id}' does not look like an Anthropic model id. "
+            f"Clear MODEL_ID in .env to use {DEFAULT_MODELS['anthropic']}."
+        )
+
+    return True, ""
+
+
 def check_sdk(provider: str | None = None) -> tuple[bool, str]:
     """Really import the provider's SDK and report what happened.
 
@@ -292,7 +332,14 @@ def diagnose() -> list[str]:
         return lines
 
     lines.append(f"  provider in use  : {settings.provider}")
-    lines.append(f"  model            : {settings.model_id}")
+    explicit_model = bool(os.environ.get("MODEL_ID", "").strip())
+    lines.append(
+        f"  model            : {settings.model_id}"
+        + ("  (set by MODEL_ID)" if explicit_model else "  (provider default)")
+    )
+    model_ok, model_note = check_model(settings.provider, settings.model_id)
+    if not model_ok:
+        lines.append(f"                     PROBLEM: {model_note}")
 
     # 3. Is that provider's key present?
     env_var, console_url = PROVIDER_KEYS[settings.provider]
@@ -322,7 +369,14 @@ def diagnose() -> list[str]:
     lines.append("                             python -m tools.make_sample_output")
     lines.append("")
     lines.append("  " + "-" * 60)
-    if key_present and sdk_present:
+    if key_present and sdk_present and not model_ok:
+        lines.append(f"  RESULT: NOT READY - the model id is wrong.")
+        lines.append("")
+        lines.append(f"  {model_note}")
+        lines.append("")
+        lines.append("  Either remove the MODEL_ID line from .env entirely, or set it to a")
+        lines.append("  current model id copied from https://aistudio.google.com")
+    elif key_present and sdk_present:
         lines.append(
             f"  RESULT: READY. Calls will go to {settings.provider} ({settings.model_id})."
         )
