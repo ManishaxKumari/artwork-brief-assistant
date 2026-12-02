@@ -1,0 +1,16 @@
+{
+  "email_changes_extracted": 5,
+  "quotes_verbatim": 5,
+  "questions_raised": 7,
+  "elements": 25,
+  "changed": 16,
+  "protected": 9,
+  "in_both": [],
+  "uncovered": [],
+  "implied_rows": 10,
+  "email_rows": 6,
+  "rows_without_source": [],
+  "ungrounded_rows": [
+    "R3"
+  ]
+}

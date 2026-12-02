@@ -1,0 +1,618 @@
+{
+  "_note": "Recorded model responses for the Berry Crunch case. Used by the test suite (so it runs with no API key) and by tools/make_sample_output.py. Keyed by the forced tool name each stage uses.",
+  "report_changes": {
+    "grouping_note": "Grouped as the task statement's three changes plus one pending item: (1) net weight 480 g -> 600 g, (2) recipe = oil + sweetener, (3) front-of-pack marketing line, and the barcode as a pending item.",
+    "changes": [
+      {
+        "id": "C1",
+        "summary": "Net weight 480 g -> 600 g",
+        "target": "net weight",
+        "action": "replace",
+        "new_value": "600 g",
+        "source_quote": "moving Berry Crunch from 480 g to 600 g",
+        "status": "ready"
+      },
+      {
+        "id": "C2",
+        "summary": "Oil becomes sunflower oil only",
+        "target": "ingredients list - oil",
+        "action": "replace",
+        "new_value": "sunflower oil only",
+        "source_quote": "the oil is now sunflower oil only",
+        "status": "ready"
+      },
+      {
+        "id": "C3",
+        "summary": "Honey replaced by date syrup",
+        "target": "ingredients list - sweetener",
+        "action": "replace",
+        "new_value": "date syrup",
+        "source_quote": "replacing the honey with date syrup",
+        "status": "ready"
+      },
+      {
+        "id": "C4",
+        "summary": "Front-of-pack marketing line replaced",
+        "target": "front-of-pack marketing line",
+        "action": "replace",
+        "new_value": "Berry good mornings start with a splash of crunch",
+        "source_quote": "remove the line “Start tapping, swishing & shaking your tail fins!”? It's been on there since 2019 and honestly nobody in the team loves it any more. We're replacing it with new copy \"Berry good mornings start with a splash of crunch\"",
+        "status": "ready"
+      },
+      {
+        "id": "C5",
+        "summary": "Barcode area to be left empty pending GS1",
+        "target": "barcode",
+        "action": "leave_empty",
+        "new_value": null,
+        "source_quote": "The new barcode is coming from the GS1 team next week, so leave that empty for now",
+        "status": "pending"
+      }
+    ]
+  },
+  "report_inventory": [
+    {
+      "unreadable_count": 0,
+      "elements": [
+        {
+          "id": "E1",
+          "kind": "text",
+          "current_value": "Dancing Fish Granola Co.",
+          "panel": "front",
+          "region": "top-left",
+          "location": "Front panel, top-left - brand name",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E2",
+          "kind": "text",
+          "current_value": "BERRY CRUNCH",
+          "panel": "front",
+          "region": "top-left",
+          "location": "Front panel, upper third - product name",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E3",
+          "kind": "claim",
+          "current_value": "Crunchy oat granola with real berries & honey",
+          "panel": "front",
+          "region": "centre-left",
+          "location": "Front panel, under the product name",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E4",
+          "kind": "claim",
+          "current_value": "MADE WITH REAL HONEY",
+          "panel": "front",
+          "region": "centre",
+          "location": "Front panel, centre, beside the honey drop",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E5",
+          "kind": "image",
+          "current_value": "Honey drop illustration",
+          "panel": "front",
+          "region": "centre",
+          "location": "Front panel, centre-left, next to the honey claim",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E6",
+          "kind": "image",
+          "current_value": "Dancing fish mascot illustration",
+          "panel": "front",
+          "region": "centre-left",
+          "location": "Front panel, centre-left",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E7",
+          "kind": "marketing",
+          "current_value": "Start tapping, swishing & shaking your tail fins!",
+          "panel": "front",
+          "region": "centre-left",
+          "location": "Front panel, below the mascot",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E8",
+          "kind": "weight",
+          "current_value": "NET WT 480 g",
+          "panel": "front",
+          "region": "bottom-left",
+          "location": "Front panel, bottom-left",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E9",
+          "kind": "weight",
+          "current_value": "(16.9 oz)",
+          "panel": "front",
+          "region": "bottom-left",
+          "location": "Front panel, bottom-left, beside the gram weight",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E10",
+          "kind": "claim",
+          "current_value": "HIGH IN FIBRE",
+          "panel": "front",
+          "region": "bottom-left",
+          "location": "Front panel, bottom strip",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E11",
+          "kind": "claim",
+          "current_value": "NO PALM OIL",
+          "panel": "front",
+          "region": "bottom-centre",
+          "location": "Front panel, bottom strip",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E12",
+          "kind": "logo",
+          "current_value": "V  SUITABLE FOR VEGETARIANS",
+          "panel": "front",
+          "region": "bottom-right",
+          "location": "Front panel, bottom strip",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E13",
+          "kind": "ingredient",
+          "current_value": "Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.",
+          "panel": "back",
+          "region": "top-left",
+          "location": "Back panel, ingredients block",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E14",
+          "kind": "legal",
+          "current_value": "ALLERGENS: Contains ALMONDS. May contain traces of other NUTS.",
+          "panel": "back",
+          "region": "top-left",
+          "location": "Back panel, under the ingredients",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E15",
+          "kind": "claim",
+          "current_value": "Sweetened only with honey - no refined sugar added.",
+          "panel": "back",
+          "region": "top-left",
+          "location": "Back panel, under the allergen line",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E16",
+          "kind": "nutrition",
+          "current_value": "per pack (480 g)",
+          "panel": "back",
+          "region": "centre-right",
+          "location": "Back panel, nutrition table, fourth column header",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E17",
+          "kind": "nutrition",
+          "current_value": "of which sugars 19.4 g 9.7 g 93.1 g",
+          "panel": "back",
+          "region": "centre",
+          "location": "Back panel, nutrition table, sugars row",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E18",
+          "kind": "nutrition",
+          "current_value": "About 10 servings per pack",
+          "panel": "back",
+          "region": "centre",
+          "location": "Back panel, below the nutrition table",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E19",
+          "kind": "barcode",
+          "current_value": "5 012345 678900",
+          "panel": "back",
+          "region": "bottom-left",
+          "location": "Back panel, bottom-left, under the barcode",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E20",
+          "kind": "text",
+          "current_value": "Store in a cool, dry place. Once opened, reseal and use within 4 weeks.",
+          "panel": "back",
+          "region": "bottom-left",
+          "location": "Back panel, storage instructions",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E21",
+          "kind": "legal",
+          "current_value": "Dancing Fish Granola Co., Unit 7 Harbour Works, Bristol BS1 4TR, United Kingdom.",
+          "panel": "back",
+          "region": "bottom-left",
+          "location": "Back panel, legal block",
+          "page": 1,
+          "note": ""
+        },
+        {
+          "id": "E22",
+          "kind": "text",
+          "current_value": "Artwork v4  |  SKU DFG-BC-480  |  do not scale",
+          "panel": "back",
+          "region": "bottom-right",
+          "location": "Back panel, technical marks",
+          "page": 1,
+          "note": ""
+        }
+      ]
+    }
+  ],
+  "report_missed_elements": [
+    {
+      "unreadable_count": 0,
+      "elements": [
+        {
+          "id": "E23",
+          "kind": "ingredient",
+          "current_value": "Honey (9%)",
+          "panel": "back",
+          "region": "top-left",
+          "page": 1,
+          "location": "Back panel, ingredients block, fourth entry",
+          "note": "Position depends on descending weight order."
+        },
+        {
+          "id": "E24",
+          "kind": "ingredient",
+          "current_value": "Coconut oil (6%)",
+          "panel": "back",
+          "region": "top-left",
+          "page": 1,
+          "location": "Back panel, ingredients block, fifth entry"
+        },
+        {
+          "id": "E25",
+          "kind": "ingredient",
+          "current_value": "Sunflower oil (4%)",
+          "panel": "back",
+          "region": "top-left",
+          "page": 1,
+          "location": "Back panel, ingredients block, sixth entry"
+        }
+      ]
+    }
+  ],
+  "report_impact": {
+    "candidate_questions": [
+      "What is the new declared ingredient order for the 600 g recipe?",
+      "Does the vegetarian logo change now that honey is replaced by date syrup?",
+      "What are the new nutrition values for the reformulated 600 g pack?",
+      "How many servings should the 600 g pack declare?"
+    ],
+    "rows": [
+      {
+        "element": "Net weight statement (front)",
+        "element_id": "E8",
+        "change_id": "C1",
+        "current_value": "NET WT 480 g",
+        "new_value": "600 g",
+        "location": "Front panel, bottom-left",
+        "reason": "Pack size is changing from 480 g to 600 g.",
+        "source": "Email: \"moving Berry Crunch from 480 g to 600 g\"",
+        "origin": "email",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Net weight, ounce equivalent",
+        "element_id": "E9",
+        "change_id": "C1",
+        "current_value": "(16.9 oz)",
+        "new_value": "to be supplied by product team",
+        "location": "Front panel, bottom-left",
+        "reason": "The printed ounce equivalent must match the new gram weight.",
+        "source": "Implied by change C1",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Front-of-pack marketing line",
+        "element_id": "E7",
+        "change_id": "C4",
+        "current_value": "Start tapping, swishing & shaking your tail fins!",
+        "new_value": "Berry good mornings start with a splash of crunch",
+        "location": "Front panel, below the mascot",
+        "reason": "Product team replaced the front-of-pack copy.",
+        "source": "Email: \"remove the line “Start tapping, swishing & shaking your tail fins!”\"",
+        "origin": "email",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Honey claim (front)",
+        "element_id": "E4",
+        "change_id": "C3",
+        "current_value": "MADE WITH REAL HONEY",
+        "new_value": "Remove",
+        "location": "Front panel, centre, beside the honey drop",
+        "reason": "Honey is no longer an ingredient, so the claim is no longer true.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Honey drop illustration",
+        "element_id": "E5",
+        "change_id": "C3",
+        "current_value": "Honey drop illustration",
+        "new_value": "Remove",
+        "location": "Front panel, centre-left, next to the honey claim",
+        "reason": "Imagery of an ingredient that is being removed.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Product descriptor (front)",
+        "element_id": "E3",
+        "change_id": "C3",
+        "current_value": "Crunchy oat granola with real berries & honey",
+        "new_value": "to be supplied by product team",
+        "location": "Front panel, under the product name",
+        "reason": "The descriptor names honey, which is being replaced.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Vegetarian logo",
+        "element_id": "E12",
+        "change_id": "C3",
+        "current_value": "V  SUITABLE FOR VEGETARIANS",
+        "new_value": "to be supplied by product team",
+        "location": "Front panel, bottom strip",
+        "reason": "Removing honey may change the dietary status; this is a certification decision, not ours to make.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Ingredients list (full declaration)",
+        "element_id": "E13",
+        "change_id": "C2",
+        "current_value": "Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.",
+        "new_value": "to be supplied by product team",
+        "location": "Back panel, ingredients block",
+        "reason": "Two ingredients change, and ingredients are declared in descending order by weight, so the whole declaration must be re-issued.",
+        "source": "Implied by change C2",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Ingredients entry - honey",
+        "element_id": "E23",
+        "change_id": "C3",
+        "current_value": "Honey (9%)",
+        "new_value": "Date syrup",
+        "location": "Back panel, ingredients block, fourth entry",
+        "reason": "Honey is replaced by date syrup; the percentage and position must come from the new declaration.",
+        "source": "Email: \"replacing the honey with date syrup\"",
+        "origin": "email",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Ingredients entry - coconut oil",
+        "element_id": "E24",
+        "change_id": "C2",
+        "current_value": "Coconut oil (6%)",
+        "new_value": "Remove",
+        "location": "Back panel, ingredients block, fifth entry",
+        "reason": "The recipe now uses sunflower oil only.",
+        "source": "Email: \"the oil is now sunflower oil only\"",
+        "origin": "email",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Ingredients entry - sunflower oil",
+        "element_id": "E25",
+        "change_id": "C2",
+        "current_value": "Sunflower oil (4%)",
+        "new_value": "to be supplied by product team",
+        "location": "Back panel, ingredients block, sixth entry",
+        "reason": "Sunflower oil is now the only oil, so its declared percentage changes.",
+        "source": "Email: \"the oil is now sunflower oil only\"",
+        "origin": "email",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Honey sweetening claim",
+        "element_id": "E15",
+        "change_id": "C3",
+        "current_value": "Sweetened only with honey - no refined sugar added.",
+        "new_value": "to be supplied by product team",
+        "location": "Back panel, under the allergen line",
+        "reason": "The claim names honey, which is being replaced.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Nutrition - per pack column header",
+        "element_id": "E16",
+        "change_id": "C1",
+        "current_value": "per pack (480 g)",
+        "new_value": "per pack (600 g)",
+        "location": "Back panel, nutrition table, fourth column header",
+        "reason": "The per-pack column is labelled with the pack weight.",
+        "source": "Implied by change C1",
+        "origin": "implied",
+        "needs_confirmation": false
+      },
+      {
+        "element": "Nutrition - sugars row",
+        "element_id": "E17",
+        "change_id": "C3",
+        "current_value": "of which sugars 19.4 g 9.7 g 93.1 g",
+        "new_value": "to be supplied by product team",
+        "location": "Back panel, nutrition table, sugars row",
+        "reason": "Replacing honey with date syrup changes the sugar values; we will not calculate these.",
+        "source": "Implied by change C3",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Servings per pack",
+        "element_id": "E18",
+        "change_id": "C1",
+        "current_value": "About 10 servings per pack",
+        "new_value": "to be supplied by product team",
+        "location": "Back panel, below the nutrition table",
+        "reason": "Servings per pack is derived from the pack weight and the serving size; the serving size has not been confirmed.",
+        "source": "Implied by change C1",
+        "origin": "implied",
+        "needs_confirmation": true
+      },
+      {
+        "element": "Barcode",
+        "element_id": "E19",
+        "change_id": "C5",
+        "current_value": "5 012345 678900",
+        "new_value": "Leave empty",
+        "location": "Back panel, bottom-left, under the barcode",
+        "reason": "A new GTIN is required for the new pack size and is not available yet.",
+        "source": "Email: \"The new barcode is coming from the GS1 team next week, so leave that empty for now\"",
+        "origin": "email",
+        "needs_confirmation": false
+      }
+    ],
+    "unchanged": [
+      {
+        "element": "Brand name",
+        "element_id": "E1",
+        "current_value": "Dancing Fish Granola Co.",
+        "location": "Front panel, top-left",
+        "reason": "Brand asset - do not touch."
+      },
+      {
+        "element": "Product name",
+        "element_id": "E2",
+        "current_value": "BERRY CRUNCH",
+        "location": "Front panel, upper third",
+        "reason": "Brand asset - do not touch."
+      },
+      {
+        "element": "Fish mascot",
+        "element_id": "E6",
+        "current_value": "Dancing fish mascot illustration",
+        "location": "Front panel, centre-left",
+        "reason": "Brand character - unaffected by these changes."
+      },
+      {
+        "element": "High in fibre claim",
+        "element_id": "E10",
+        "current_value": "HIGH IN FIBRE",
+        "location": "Front panel, bottom strip",
+        "reason": "Still accurate - fibre is not affected."
+      },
+      {
+        "element": "No palm oil claim",
+        "element_id": "E11",
+        "current_value": "NO PALM OIL",
+        "location": "Front panel, bottom strip",
+        "reason": "Still accurate - the new recipe uses sunflower oil only."
+      },
+      {
+        "element": "Allergen statement",
+        "element_id": "E14",
+        "current_value": "ALLERGENS: Contains ALMONDS. May contain traces of other NUTS.",
+        "location": "Back panel, under the ingredients",
+        "reason": "Almonds are unchanged; legally required wording."
+      }
+    ]
+  },
+  "report_questions": {
+    "questions": [
+      {
+        "id": "Q1",
+        "text": "What is the new declared ingredient order for the 600 g recipe?",
+        "why_it_matters": "Ingredients are declared in descending order by weight, so swapping honey for date syrup may move entries.",
+        "blocks_rows": [
+          "R9",
+          "R10",
+          "R11"
+        ],
+        "kind": "missing",
+        "evidence": "Artwork currently: Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.",
+        "suggested_answers": []
+      },
+      {
+        "id": "Q2",
+        "text": "Now that honey is replaced by date syrup, should the vegetarian logo stay, change to vegan, or be removed?",
+        "why_it_matters": "Dietary logos are a certification decision and we will not assume one.",
+        "blocks_rows": [
+          "R7"
+        ],
+        "kind": "missing",
+        "evidence": "Artwork: V  SUITABLE FOR VEGETARIANS (front panel, bottom strip)",
+        "suggested_answers": [
+          "Keep vegetarian as is",
+          "Change to vegan - certification confirmed",
+          "Checking with certification"
+        ]
+      },
+      {
+        "id": "Q3",
+        "text": "What are the new nutrition values for the reformulated recipe?",
+        "why_it_matters": "We will not calculate nutrition figures.",
+        "blocks_rows": [
+          "R13"
+        ],
+        "kind": "missing",
+        "evidence": "Artwork: of which sugars 19.4 g 9.7 g 93.1 g",
+        "suggested_answers": []
+      },
+      {
+        "id": "Q4",
+        "text": "How many servings should the 600 g pack declare?",
+        "why_it_matters": "Servings per pack depends on the serving size, which has not been confirmed.",
+        "blocks_rows": [
+          "R14"
+        ],
+        "kind": "missing",
+        "evidence": "Artwork: About 10 servings per pack",
+        "suggested_answers": [
+          "12 servings (50 g)",
+          "10 servings (60 g)"
+        ]
+      }
+    ]
+  }
+}

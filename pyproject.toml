@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "artwork-brief-assistant"
+version = "1.0.0"
+description = "Turns a product-team email plus a pack artwork file into a reviewed artwork revision brief"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+    # PyMuPDF >= 1.25 renames `fitz` to `pymupdf`; src/ingest.py handles both.
+    "ignore:.*fitz.*:FutureWarning",
+]

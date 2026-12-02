@@ -1,0 +1,558 @@
+{
+  "product": "Dancing Fish Granola Co. - Berry Crunch",
+  "pack_size": "600 g",
+  "date": "2026-12-02",
+  "version": "v1",
+  "columns": [
+    "Element",
+    "Current value on artwork",
+    "New value",
+    "Location on artwork",
+    "Reason for change",
+    "Source (email line or user answer)"
+  ],
+  "grouping_note": "Grouped as the task statement's three changes plus one pending item: (1) net weight 480 g -> 600 g, (2) recipe = oil + sweetener, (3) front-of-pack marketing line, and the barcode as a pending item.",
+  "rows": [
+    {
+      "Element": "Product descriptor (front)",
+      "Current value on artwork": "Crunchy oat granola with real berries & honey",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Front panel, under the product name",
+      "Reason for change": "The descriptor names honey, which is being replaced.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Front-of-pack marketing line",
+      "Current value on artwork": "Start tapping, swishing & shaking your tail fins!",
+      "New value": "Berry good mornings start with a splash of crunch",
+      "Location on artwork": "Front panel, below the mascot",
+      "Reason for change": "Product team replaced the front-of-pack copy.",
+      "Source (email line or user answer)": "Email: \"remove the line “Start tapping, swishing & shaking your tail fins!”\""
+    },
+    {
+      "Element": "Honey drop illustration",
+      "Current value on artwork": "Honey drop illustration",
+      "New value": "Remove",
+      "Location on artwork": "Front panel, centre-left, next to the honey claim",
+      "Reason for change": "Imagery of an ingredient that is being removed.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Honey claim (front)",
+      "Current value on artwork": "MADE WITH REAL HONEY",
+      "New value": "Remove",
+      "Location on artwork": "Front panel, centre, beside the honey drop",
+      "Reason for change": "Honey is no longer an ingredient, so the claim is no longer true.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Net weight statement (front)",
+      "Current value on artwork": "NET WT 480 g",
+      "New value": "600 g",
+      "Location on artwork": "Front panel, bottom-left",
+      "Reason for change": "Pack size is changing from 480 g to 600 g.",
+      "Source (email line or user answer)": "Email: \"moving Berry Crunch from 480 g to 600 g\""
+    },
+    {
+      "Element": "Net weight, ounce equivalent",
+      "Current value on artwork": "(16.9 oz)",
+      "New value": "21.2 oz",
+      "Location on artwork": "Front panel, bottom-left, beside the gram weight",
+      "Reason for change": "The printed ounce equivalent must match the new gram weight.",
+      "Source (email line or user answer)": "Implied by change C1"
+    },
+    {
+      "Element": "Vegetarian logo",
+      "Current value on artwork": "V SUITABLE FOR VEGETARIANS",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Front panel, bottom strip",
+      "Reason for change": "Removing honey may change the dietary status; this is a certification decision, not ours to make.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Ingredients entry - coconut oil",
+      "Current value on artwork": "Coconut oil (6%)",
+      "New value": "Remove",
+      "Location on artwork": "Back panel, ingredients block, fifth entry",
+      "Reason for change": "The recipe now uses sunflower oil only.",
+      "Source (email line or user answer)": "Email: \"the oil is now sunflower oil only\""
+    },
+    {
+      "Element": "Ingredients entry - honey",
+      "Current value on artwork": "Honey (9%)",
+      "New value": "Date syrup",
+      "Location on artwork": "Back panel, ingredients block, fourth entry",
+      "Reason for change": "Honey is replaced by date syrup; the percentage and position must come from the new declaration.",
+      "Source (email line or user answer)": "Email: \"replacing the honey with date syrup\""
+    },
+    {
+      "Element": "Ingredients entry - sunflower oil",
+      "Current value on artwork": "Sunflower oil (4%)",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Back panel, ingredients block, sixth entry",
+      "Reason for change": "Sunflower oil is now the only oil, so its declared percentage changes.",
+      "Source (email line or user answer)": "Email: \"the oil is now sunflower oil only\""
+    },
+    {
+      "Element": "Ingredients list (full declaration)",
+      "Current value on artwork": "Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Back panel, ingredients block",
+      "Reason for change": "Two ingredients change, and ingredients are declared in descending order by weight, so the whole declaration must be re-issued.",
+      "Source (email line or user answer)": "Implied by change C2"
+    },
+    {
+      "Element": "Honey sweetening claim",
+      "Current value on artwork": "Sweetened only with honey - no refined sugar added.",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Back panel, under the allergen line",
+      "Reason for change": "The claim names honey, which is being replaced.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Nutrition - sugars row",
+      "Current value on artwork": "of which sugars 19.4 g 9.7 g 93.1 g",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Back panel, nutrition table, sugars row",
+      "Reason for change": "Replacing honey with date syrup changes the sugar values; we will not calculate these.",
+      "Source (email line or user answer)": "Implied by change C3"
+    },
+    {
+      "Element": "Servings per pack",
+      "Current value on artwork": "About 10 servings per pack",
+      "New value": "to be supplied by product team",
+      "Location on artwork": "Back panel, below the nutrition table",
+      "Reason for change": "Servings per pack is derived from the pack weight and the serving size; the serving size has not been confirmed.",
+      "Source (email line or user answer)": "Implied by change C1"
+    },
+    {
+      "Element": "Nutrition - per pack column header",
+      "Current value on artwork": "per pack (480 g)",
+      "New value": "per pack (600 g)",
+      "Location on artwork": "Back panel, nutrition table, fourth column header",
+      "Reason for change": "The per-pack column is labelled with the pack weight.",
+      "Source (email line or user answer)": "Implied by change C1"
+    },
+    {
+      "Element": "Barcode",
+      "Current value on artwork": "5 012345 678900",
+      "New value": "Leave barcode area empty (clear box, do not place any code); new code to follow from GS1 team",
+      "Location on artwork": "Back panel, bottom-left, under the barcode",
+      "Reason for change": "A new GTIN is required for the new pack size and is not available yet.",
+      "Source (email line or user answer)": "Email: \"The new barcode is coming from the GS1 team next week, so leave that empty for now\""
+    }
+  ],
+  "rows_detail": [
+    {
+      "element": "Product descriptor (front)",
+      "current_value": "Crunchy oat granola with real berries & honey",
+      "new_value": "to be supplied by product team",
+      "location": "Front panel, under the product name",
+      "reason": "The descriptor names honey, which is being replaced.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R1",
+      "element_id": "E3",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "front",
+      "region": "centre-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Front-of-pack marketing line",
+      "current_value": "Start tapping, swishing & shaking your tail fins!",
+      "new_value": "Berry good mornings start with a splash of crunch",
+      "location": "Front panel, below the mascot",
+      "reason": "Product team replaced the front-of-pack copy.",
+      "source": "Email: \"remove the line “Start tapping, swishing & shaking your tail fins!”\"",
+      "origin": "email",
+      "needs_confirmation": false,
+      "id": "R2",
+      "element_id": "E11",
+      "change_id": "C4",
+      "page": 1,
+      "panel": "front",
+      "region": "centre-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Honey drop illustration",
+      "current_value": "Honey drop illustration",
+      "new_value": "Remove",
+      "location": "Front panel, centre-left, next to the honey claim",
+      "reason": "Imagery of an ingredient that is being removed.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": false,
+      "id": "R3",
+      "element_id": "E7",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "front",
+      "region": "centre",
+      "verified_on_artwork": false,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Honey claim (front)",
+      "current_value": "MADE WITH REAL HONEY",
+      "new_value": "Remove",
+      "location": "Front panel, centre, beside the honey drop",
+      "reason": "Honey is no longer an ingredient, so the claim is no longer true.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": false,
+      "id": "R4",
+      "element_id": "E8",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "front",
+      "region": "centre",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Net weight statement (front)",
+      "current_value": "NET WT 480 g",
+      "new_value": "600 g",
+      "location": "Front panel, bottom-left",
+      "reason": "Pack size is changing from 480 g to 600 g.",
+      "source": "Email: \"moving Berry Crunch from 480 g to 600 g\"",
+      "origin": "email",
+      "needs_confirmation": false,
+      "id": "R5",
+      "element_id": "E9",
+      "change_id": "C1",
+      "page": 1,
+      "panel": "front",
+      "region": "bottom-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Net weight, ounce equivalent",
+      "current_value": "(16.9 oz)",
+      "new_value": "21.2 oz",
+      "location": "Front panel, bottom-left, beside the gram weight",
+      "reason": "The printed ounce equivalent must match the new gram weight.",
+      "source": "Implied by change C1",
+      "origin": "implied",
+      "needs_confirmation": false,
+      "id": "R6",
+      "element_id": "E1",
+      "change_id": "C1",
+      "page": 1,
+      "panel": "front",
+      "region": "bottom-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Vegetarian logo",
+      "current_value": "V  SUITABLE FOR VEGETARIANS",
+      "new_value": "to be supplied by product team",
+      "location": "Front panel, bottom strip",
+      "reason": "Removing honey may change the dietary status; this is a certification decision, not ours to make.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R7",
+      "element_id": "E12",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "front",
+      "region": "bottom-right",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Ingredients entry - coconut oil",
+      "current_value": "Coconut oil (6%)",
+      "new_value": "Remove",
+      "location": "Back panel, ingredients block, fifth entry",
+      "reason": "The recipe now uses sunflower oil only.",
+      "source": "Email: \"the oil is now sunflower oil only\"",
+      "origin": "email",
+      "needs_confirmation": false,
+      "id": "R8",
+      "element_id": "E17",
+      "change_id": "C2",
+      "page": 1,
+      "panel": "back",
+      "region": "top-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Ingredients entry - honey",
+      "current_value": "Honey (9%)",
+      "new_value": "Date syrup",
+      "location": "Back panel, ingredients block, fourth entry",
+      "reason": "Honey is replaced by date syrup; the percentage and position must come from the new declaration.",
+      "source": "Email: \"replacing the honey with date syrup\"",
+      "origin": "email",
+      "needs_confirmation": true,
+      "id": "R9",
+      "element_id": "E19",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "back",
+      "region": "top-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Ingredients entry - sunflower oil",
+      "current_value": "Sunflower oil (4%)",
+      "new_value": "to be supplied by product team",
+      "location": "Back panel, ingredients block, sixth entry",
+      "reason": "Sunflower oil is now the only oil, so its declared percentage changes.",
+      "source": "Email: \"the oil is now sunflower oil only\"",
+      "origin": "email",
+      "needs_confirmation": true,
+      "id": "R10",
+      "element_id": "E23",
+      "change_id": "C2",
+      "page": 1,
+      "panel": "back",
+      "region": "top-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Ingredients list (full declaration)",
+      "current_value": "Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.",
+      "new_value": "to be supplied by product team",
+      "location": "Back panel, ingredients block",
+      "reason": "Two ingredients change, and ingredients are declared in descending order by weight, so the whole declaration must be re-issued.",
+      "source": "Implied by change C2",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R11",
+      "element_id": "E25",
+      "change_id": "C2",
+      "page": 1,
+      "panel": "back",
+      "region": "top-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Honey sweetening claim",
+      "current_value": "Sweetened only with honey - no refined sugar added.",
+      "new_value": "to be supplied by product team",
+      "location": "Back panel, under the allergen line",
+      "reason": "The claim names honey, which is being replaced.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R12",
+      "element_id": "E24",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "back",
+      "region": "top-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Nutrition - sugars row",
+      "current_value": "of which sugars 19.4 g 9.7 g 93.1 g",
+      "new_value": "to be supplied by product team",
+      "location": "Back panel, nutrition table, sugars row",
+      "reason": "Replacing honey with date syrup changes the sugar values; we will not calculate these.",
+      "source": "Implied by change C3",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R13",
+      "element_id": "E20",
+      "change_id": "C3",
+      "page": 1,
+      "panel": "back",
+      "region": "centre",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Servings per pack",
+      "current_value": "About 10 servings per pack",
+      "new_value": "to be supplied by product team",
+      "location": "Back panel, below the nutrition table",
+      "reason": "Servings per pack is derived from the pack weight and the serving size; the serving size has not been confirmed.",
+      "source": "Implied by change C1",
+      "origin": "implied",
+      "needs_confirmation": true,
+      "id": "R14",
+      "element_id": "E14",
+      "change_id": "C1",
+      "page": 1,
+      "panel": "back",
+      "region": "centre",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Nutrition - per pack column header",
+      "current_value": "per pack (480 g)",
+      "new_value": "per pack (600 g)",
+      "location": "Back panel, nutrition table, fourth column header",
+      "reason": "The per-pack column is labelled with the pack weight.",
+      "source": "Implied by change C1",
+      "origin": "implied",
+      "needs_confirmation": false,
+      "id": "R15",
+      "element_id": "E21",
+      "change_id": "C1",
+      "page": 1,
+      "panel": "back",
+      "region": "centre-right",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": false
+    },
+    {
+      "element": "Barcode",
+      "current_value": "5 012345 678900",
+      "new_value": "Leave barcode area empty (clear box, do not place any code); new code to follow from GS1 team",
+      "location": "Back panel, bottom-left, under the barcode",
+      "reason": "A new GTIN is required for the new pack size and is not available yet.",
+      "source": "Email: \"The new barcode is coming from the GS1 team next week, so leave that empty for now\"",
+      "origin": "email",
+      "needs_confirmation": false,
+      "id": "R16",
+      "element_id": "E13",
+      "change_id": "C5",
+      "page": 1,
+      "panel": "back",
+      "region": "bottom-left",
+      "verified_on_artwork": true,
+      "status": "accepted",
+      "pending_item": true
+    }
+  ],
+  "do_not_change": [
+    {
+      "element": "Product name",
+      "current_value": "BERRY CRUNCH",
+      "location": "Front panel, upper third",
+      "reason": "Brand asset - do not touch.",
+      "element_id": "E2"
+    },
+    {
+      "element": "Brand name",
+      "current_value": "Dancing Fish Granola Co.",
+      "location": "Front panel, top-left",
+      "reason": "Brand asset - do not touch.",
+      "element_id": "E4"
+    },
+    {
+      "element": "Fish mascot",
+      "current_value": "Dancing fish mascot illustration",
+      "location": "Front panel, centre-left",
+      "reason": "Brand character - unaffected by these changes.",
+      "element_id": "E5"
+    },
+    {
+      "element": "High in fibre claim",
+      "current_value": "HIGH IN FIBRE",
+      "location": "Front panel, bottom strip",
+      "reason": "Still accurate - fibre is not affected.",
+      "element_id": "E6"
+    },
+    {
+      "element": "No palm oil claim",
+      "current_value": "NO PALM OIL",
+      "location": "Front panel, bottom strip",
+      "reason": "Still accurate - the new recipe uses sunflower oil only.",
+      "element_id": "E10"
+    },
+    {
+      "element": "Allergen statement",
+      "current_value": "ALLERGENS: Contains ALMONDS. May contain traces of other NUTS.",
+      "location": "Back panel, under the ingredients",
+      "reason": "Almonds are unchanged; legally required wording.",
+      "element_id": "E15"
+    },
+    {
+      "element": "Text - Artwork v4 | SKU DFG-BC-480 | do not scale",
+      "current_value": "Artwork v4  |  SKU DFG-BC-480  |  do not scale",
+      "location": "Back panel, technical marks",
+      "reason": "Not affected by any requested change - leave exactly as is.",
+      "element_id": "E16"
+    },
+    {
+      "element": "Legal text - Dancing Fish Granola Co., Unit 7 Harbour Works,...",
+      "current_value": "Dancing Fish Granola Co., Unit 7 Harbour Works, Bristol BS1 4TR, United Kingdom.",
+      "location": "Back panel, legal block",
+      "reason": "Not affected by any requested change - leave exactly as is.",
+      "element_id": "E18"
+    },
+    {
+      "element": "Text - Store in a cool, dry place. Once opened, reseal...",
+      "current_value": "Store in a cool, dry place. Once opened, reseal and use within 4 weeks.",
+      "location": "Back panel, storage instructions",
+      "reason": "Not affected by any requested change - leave exactly as is.",
+      "element_id": "E22"
+    }
+  ],
+  "open_items": [
+    {
+      "item": "Barcode (R16)",
+      "detail": "Area to be left empty on this revision; new value awaited from an external party before the next artwork round.",
+      "owner": "GS1 team"
+    },
+    {
+      "item": "Unanswered question Q1",
+      "detail": "The brief mentions 3 changes, but the email contains 5 separate items (net weight, ingredients list - oil, ingredients list - sweetener, front-of-pack marketing line, barcode). Is that grouping right?",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q2",
+      "detail": "What is the new declared ingredient order for the 600 g recipe? (blocks rows: R9, R10, R11)",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q3",
+      "detail": "Now that honey is replaced by date syrup, should the vegetarian logo stay, change to vegan, or be removed? (blocks rows: R7)",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q4",
+      "detail": "What are the new nutrition values for the reformulated recipe? (blocks rows: R13)",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q5",
+      "detail": "How many servings should the 600 g pack declare? (blocks rows: R14)",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q6",
+      "detail": "What is the new value for “Product descriptor (front)”? (blocks rows: R1)",
+      "owner": "Product team"
+    },
+    {
+      "item": "Unanswered question Q7",
+      "detail": "What is the new value for “Honey sweetening claim”? (blocks rows: R12)",
+      "owner": "Product team"
+    }
+  ]
+}

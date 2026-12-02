@@ -1,0 +1,308 @@
+# Artwork Change Request to Revision Brief
+
+An assistant that reads a product team's everyday-language email **and the pack
+artwork itself**, works out everything on the pack that has to change — including
+the changes the email never mentions — asks when it is unsure, and produces a
+revision brief the design agency can act on, reviewed row by row by the user.
+
+Built for **Esko AIForge — Build What's Next**, Problem 1 (Dancing Fish Granola
+Co., Berry Crunch 480 g).
+
+---
+
+## The idea in one line
+
+Do not just copy the email. Read the artwork, find everything the change
+touches, ask when unsure, and prove every row with a source.
+
+A vague instruction like *"make the pack 600 g"* causes design rework because it
+hides half a dozen consequences: the ounce equivalent, the servings per pack, the
+per-pack nutrition column, the barcode that is tied to pack size. This assistant
+finds those consequences, but **only where the element is actually printed on the
+pack**, and refuses to invent the values it cannot derive.
+
+---
+
+## How the eight required capabilities are met
+
+| # | Capability | Where it lives | How to see it |
+|---|---|---|---|
+| 1 | Extract every requested change from the email | `src/stages/email_changes.py` | Changes panel in the UI; `tests/test_berry_crunch.py::TestEmailChanges` |
+| 2 | Locate each affected element on the artwork | `src/stages/artwork_inventory.py` | "Artwork reading" expander; `TestInventory` |
+| 3 | Find changes the email did not mention | `src/stages/impact.py` + `src/knowledge/dependencies.md` | Rows badged *implied change*; `TestRows::test_implied_rows_exist_for_things_the_email_never_mentioned` |
+| 4 | Detect conflicts between email and artwork | `src/stages/conflicts.py` | Questions panel; `tests/test_conflicts.py` |
+| 5 | Ask follow-up questions for missing information | `src/stages/conflicts.py`, `src/stages/qa.py` | Questions panel; `TestQuestions` |
+| 6 | Produce the brief as a table | `src/brief.py` | Section 4 of the UI, and `samples/sample_output/` |
+| 7 | List elements the designer must NOT change | `src/stages/impact.py::fill_protect_list` | Section 5 "Do NOT change"; `TestProtectList` |
+| 8 | User accepts, edits or rejects each row | `app.py`, `src/state.py` | Section 4 buttons; `tests/test_qa.py::TestReviewActions` |
+
+---
+
+## My interpretation of the problem
+
+**"Three changes" versus what the email contains.** The problem statement says the
+product team made three changes. Counted atomically, the email actually contains
+five items: net weight, oil, sweetener, marketing copy, and the barcode. The
+assistant does not silently pick a number. It groups them — *1 weight, 2 recipe
+(oil + sweetener), 3 marketing copy, plus the barcode as a pending item* — states
+that grouping in the brief, and raises a question asking the brand manager to
+confirm it. Both the grouping note and the question are visible in
+`samples/sample_output/revision_brief.txt`.
+
+**A pending value is not a question.** The barcode is coming from GS1 next week.
+Nobody in the conversation can answer "what is the new barcode?", so asking would
+be noise. It becomes a brief row with explicit wording — *"Leave barcode area
+empty (clear box, do not place any code); new code to follow from GS1 team"* — and
+an **open item** with GS1 named as the owner.
+
+**An implied change needs a real element.** The dependency checklist says a weight
+change may affect "servings per pack". If the pack does not print servings per
+pack, there is no row. The element must exist in the artwork inventory or the row
+is dropped and a question is raised instead.
+
+**Derivation versus invention.** Converting 600 g to 21.2 oz is arithmetic, so the
+assistant does it — but only when an ounce figure is actually printed. Nutrition
+values, sugar content, ingredient percentages, declared ingredient order and
+dietary logos are *not* derivable. Those become questions or
+"to be supplied by product team", never a guessed number.
+
+**Removing honey does not make a product vegan.** That is a certification
+decision. The assistant flags the vegetarian logo and asks; it never upgrades a
+dietary claim on its own authority.
+
+---
+
+## Pipeline
+
+```
+email text + artwork file (PDF / PNG / JPG)
+          |
+          v
+ [0 Ingest]        render pages to PNG; extract text + bounding boxes (PyMuPDF)
+          |
+          v
+ [1 Email -> changes]   forced tool call -> list[Change], each with a verbatim quote
+          |             then: every quote is checked against the email itself
+          v
+ [2 Artwork inventory]  vision + text layer, TWO passes:
+          |             pass 1 inventories everything printed
+          |             pass 2 hunts every place each changed concept appears
+          |             then: merge, de-duplicate, attach bboxes, GROUND each value
+          v
+ [3 Impact analysis]    match changes to elements + apply dependency checklist
+          |             then: drop rows with no element, drop rows with no source,
+          |             derive unit equivalents, sort, build the protect list
+          v
+ [4 Conflicts and gaps] mechanical detection + model review -> list[Question]
+          |             then: validate blocked rows, merge duplicates, prune backstops
+          v
+ [5 Q and A loop]       answers fill rows; source becomes 'User answer: Qn';
+          |             an answer that contradicts the email is FLAGGED, not applied
+          v
+ [6 Brief builder]      six-column table + do-not-change list + open items
+          |
+          v
+ [7 Review UI]          accept / edit / reject every row, then finalise and export
+```
+
+Each stage is a pure function over Pydantic models. See `docs/pipeline.md` for
+the stage-by-stage contract and `src/models.py` for the schemas.
+
+### The brief's six columns
+
+Fixed, in this order, never renamed or reordered (`src/brief.py::COLUMNS`):
+
+`Element | Current value on artwork | New value | Location on artwork | Reason for change | Source (email line or user answer)`
+
+The **Do not change** list and the **Open items** list are separate sections, not
+extra columns.
+
+---
+
+## How hallucination is avoided
+
+This is the part the project is actually about, so the guarantees are enforced in
+Python after the model answers — not just requested in a prompt.
+
+| Guarantee | Enforced by | What happens when it fails |
+|---|---|---|
+| Every quote is really in the email | `normalise.quote_is_verbatim`, called on every change | The change is marked `quote_verified=False`, shown in red in the UI, and logged |
+| Every current value is really on the pack | `artwork_inventory.ground_elements` matches it against the PDF's live text | The element is flagged "not found in the artwork's live text — verify by eye" |
+| No row for an element that is not on the pack | `impact.enforce_existence` | Implied rows are **dropped** and replaced by a question |
+| A row never drifts from the artwork | `impact.ground_rows` re-copies current value and location from the inventory | — |
+| A row's id can never point at the wrong element | `impact.enforce_existence` trusts the **printed value**, not the id, and re-points the row | — |
+| Every row has a source | `impact.enforce_sources` | The row is repaired from its change id, or **dropped** |
+| Nothing is both changed and protected | `impact.drop_protected_that_changed` | The protect entry is dropped; the explicit row wins |
+| Every element is accounted for | `impact.fill_protect_list` + `coverage_report` | Any element in neither a row nor a question is added to the protect list |
+| No invented values | Prompts forbid it; the only arithmetic allowed is a printed unit conversion | Unknown becomes a question or "to be supplied by product team" |
+| A user answer cannot silently overwrite the email | `qa.apply_answer` checks `contradicts_email` | The question reopens as a conflict and the user chooses which to follow |
+
+Because the normaliser treats straight and curly quotes, `&` vs `and`, line
+breaks and odd spacing as equal, a *correct* quote never fails the check — the
+failure mode the guide warns about.
+
+**Determinism.** Temperature 0, and rows are always sorted by page, panel, region
+then position before export, so three runs produce byte-identical tables
+(`TestStability::test_three_runs_produce_the_same_table`).
+
+---
+
+## Setup
+
+Tested from a fresh clone.
+
+```bash
+git clone https://github.com/ishitaag1/artwork-brief-assistant.git
+cd artwork-brief-assistant
+
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+### API key
+
+The Claude API is billed separately from a Claude Pro subscription.
+
+```bash
+cp .env.example .env
+```
+
+Then create a key at [console.anthropic.com](https://console.anthropic.com), add a
+small amount of credit, **set a low monthly spend limit**, and put the key in
+`.env`:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+MODEL_ID=claude-sonnet-5-5
+```
+
+`.env` is git-ignored. The key is read from the environment only and is never
+printed, logged or committed.
+
+### Run
+
+```bash
+streamlit run app.py
+```
+
+Upload the artwork, paste the email (the sample loads by default), press
+**Analyse**, answer the questions, review each row, then **Finalise and export**.
+
+### Command line
+
+```bash
+python -m src.ingest    samples/example_artwork.pdf samples/email.txt   # no API key needed
+python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs the API key
+```
+
+### Tests
+
+```bash
+python -m pytest
+```
+
+190 tests, and **they all run with no API key and no network**: every stage
+reaches the API through the single function `src/llm.py::forced_tool_call`, which
+the suite replaces with recorded replies from
+`samples/recorded_responses.json`. So the tests exercise the real pipeline —
+every enforcement pass, the grounding, the sorting, the wording rules — not a
+mock of it.
+
+---
+
+## Sample input and output
+
+| File | What it is |
+|---|---|
+| `samples/email.txt` | The Berry Crunch email, with the straight/curly quote mix the real one has |
+| `samples/example_artwork.pdf` | A generated stand-in 480 g pack (see the note below) |
+| `samples/recorded_responses.json` | Recorded model replies, used by the tests and the sample generator |
+| `samples/sample_output/` | The finished brief: CSV, JSON, DOCX, PDF, plain text, plus `checks.json` |
+
+Regenerate the sample output with no API key:
+
+```bash
+python -m tools.make_sample_output
+```
+
+**About the artwork file.** The real client artwork was not supplied with the
+problem statement, so `tools/make_example_artwork.py` generates a plausible
+Berry Crunch pack with a live text layer: 480 g with a printed 16.9 oz
+equivalent, an ingredients list containing honey and two oils, a "MADE WITH REAL
+HONEY" claim, a honey-drop illustration, a vegetarian logo, a nutrition panel
+with a per-pack column, "About 10 servings per pack", and a barcode with its
+human-readable digits. Nothing in the pipeline is tuned to this file — drop the
+real artwork in and it reads that instead. The elements this README calls
+"affected" are what the assistant *found on this file*, not assumptions about
+the real pack.
+
+---
+
+## Limitations and trade-offs
+
+- **Flat images degrade the guarantee, not the output.** A JPG or a PDF with no
+  live text still produces a full brief, but nothing can be matched against the
+  file, so every row is marked "not matched in artwork text" and the user is
+  told so explicitly. A PDF with live text is strongly preferred.
+- **No layout engine.** The assistant cannot tell whether new copy physically
+  fits the space it is replacing, or what the new pack dimensions should be. It
+  flags both for the agency to confirm instead of guessing.
+- **No legal or regulatory verification.** Regional labelling rules (EU FIC,
+  FDA, FSSAI), allergen emphasis rules and claim regulations are **not** checked.
+  The brief is a design brief, not a compliance sign-off. The dependency
+  checklist encodes common packaging practice, not law.
+- **Ingredient order is never recalculated.** Ingredients are declared in
+  descending order by weight and the assistant has no recipe data, so it always
+  asks rather than re-ordering the declaration.
+- **One artwork file at a time.** No comparison across artwork versions, and no
+  reading of a separate dieline or technical drawing.
+- **The inventory is as good as the model's reading.** The two-pass search plus
+  the grounding check catch a lot, but on a dense back panel an element can still
+  be missed. The protect list makes misses visible: an element that appears in
+  neither list is reported by `coverage_report`.
+- **Cost.** Each run is roughly one call for the email, two per artwork page, one
+  for impact and one for conflicts. Images are downscaled to 2000 px and pages
+  capped at 8; stage results are cached by request hash during development.
+
+---
+
+## Project layout
+
+```
+app.py                          Streamlit review UI (phase 8)
+src/
+  config.py                     Environment settings; API key handling
+  llm.py                        The ONLY place that calls the API
+  models.py                     Every Pydantic schema
+  normalise.py                  Quote normalisation, grounding, unit conversion
+  ingest.py                     Phase 1 - artwork and email loading
+  pipeline.py                   Orchestration for stages 0-4
+  state.py                      Session state, review actions, audit log
+  brief.py                      Phase 7 - brief builder and CSV/JSON/DOCX/PDF export
+  stages/
+    email_changes.py            Phase 2
+    artwork_inventory.py        Phase 3
+    impact.py                   Phase 4
+    conflicts.py                Phase 5
+    qa.py                       Phase 6
+  knowledge/
+    dependencies.md             The packaging dependency checklist (data, not code)
+tools/
+  make_example_artwork.py       Generates the stand-in pack artwork
+  make_sample_output.py         Generates samples/sample_output/ with no API key
+tests/                          190 tests, all runnable without an API key
+docs/pipeline.md                Stage-by-stage contract
+```
+
+To teach the assistant a new packaging dependency, edit
+`src/knowledge/dependencies.md` — no code change required.
+
+---
+
+## Honesty note
+
+This project was built with the help of an AI coding assistant (Claude), working
+from a build guide I prepared. I reviewed, ran and tested the code, and I can
+explain every stage, every enforcement pass and every test in it.

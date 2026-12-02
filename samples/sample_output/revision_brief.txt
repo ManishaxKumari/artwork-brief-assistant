@@ -1,0 +1,158 @@
+ARTWORK REVISION BRIEF
+Product: Dancing Fish Granola Co. - Berry Crunch   Pack size: 600 g   Date: 2026-12-02   Version: v1
+
+1. CHANGES REQUIRED (16 rows)
+
+  Row 1
+    Element                             : Product descriptor (front)
+    Current value on artwork            : Crunchy oat granola with real berries & honey
+    New value                           : to be supplied by product team
+    Location on artwork                 : Front panel, under the product name
+    Reason for change                   : The descriptor names honey, which is being replaced.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 2
+    Element                             : Front-of-pack marketing line
+    Current value on artwork            : Start tapping, swishing & shaking your tail fins!
+    New value                           : Berry good mornings start with a splash of crunch
+    Location on artwork                 : Front panel, below the mascot
+    Reason for change                   : Product team replaced the front-of-pack copy.
+    Source (email line or user answer)  : Email: "remove the line “Start tapping, swishing & shaking your tail fins!”"
+
+  Row 3
+    Element                             : Honey drop illustration
+    Current value on artwork            : Honey drop illustration
+    New value                           : Remove
+    Location on artwork                 : Front panel, centre-left, next to the honey claim
+    Reason for change                   : Imagery of an ingredient that is being removed.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 4
+    Element                             : Honey claim (front)
+    Current value on artwork            : MADE WITH REAL HONEY
+    New value                           : Remove
+    Location on artwork                 : Front panel, centre, beside the honey drop
+    Reason for change                   : Honey is no longer an ingredient, so the claim is no longer true.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 5
+    Element                             : Net weight statement (front)
+    Current value on artwork            : NET WT 480 g
+    New value                           : 600 g
+    Location on artwork                 : Front panel, bottom-left
+    Reason for change                   : Pack size is changing from 480 g to 600 g.
+    Source (email line or user answer)  : Email: "moving Berry Crunch from 480 g to 600 g"
+
+  Row 6
+    Element                             : Net weight, ounce equivalent
+    Current value on artwork            : (16.9 oz)
+    New value                           : 21.2 oz
+    Location on artwork                 : Front panel, bottom-left, beside the gram weight
+    Reason for change                   : The printed ounce equivalent must match the new gram weight.
+    Source (email line or user answer)  : Implied by change C1
+
+  Row 7
+    Element                             : Vegetarian logo
+    Current value on artwork            : V SUITABLE FOR VEGETARIANS
+    New value                           : to be supplied by product team
+    Location on artwork                 : Front panel, bottom strip
+    Reason for change                   : Removing honey may change the dietary status; this is a certification decision, not ours to make.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 8
+    Element                             : Ingredients entry - coconut oil
+    Current value on artwork            : Coconut oil (6%)
+    New value                           : Remove
+    Location on artwork                 : Back panel, ingredients block, fifth entry
+    Reason for change                   : The recipe now uses sunflower oil only.
+    Source (email line or user answer)  : Email: "the oil is now sunflower oil only"
+
+  Row 9
+    Element                             : Ingredients entry - honey
+    Current value on artwork            : Honey (9%)
+    New value                           : Date syrup
+    Location on artwork                 : Back panel, ingredients block, fourth entry
+    Reason for change                   : Honey is replaced by date syrup; the percentage and position must come from the new declaration.
+    Source (email line or user answer)  : Email: "replacing the honey with date syrup"
+
+  Row 10
+    Element                             : Ingredients entry - sunflower oil
+    Current value on artwork            : Sunflower oil (4%)
+    New value                           : to be supplied by product team
+    Location on artwork                 : Back panel, ingredients block, sixth entry
+    Reason for change                   : Sunflower oil is now the only oil, so its declared percentage changes.
+    Source (email line or user answer)  : Email: "the oil is now sunflower oil only"
+
+  Row 11
+    Element                             : Ingredients list (full declaration)
+    Current value on artwork            : Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, blueberries, strawberries), Honey (9%), Coconut oil (6%), Sunflower oil (4%), ALMONDS (4%), Rice flour, Sea salt, Natural flavouring.
+    New value                           : to be supplied by product team
+    Location on artwork                 : Back panel, ingredients block
+    Reason for change                   : Two ingredients change, and ingredients are declared in descending order by weight, so the whole declaration must be re-issued.
+    Source (email line or user answer)  : Implied by change C2
+
+  Row 12
+    Element                             : Honey sweetening claim
+    Current value on artwork            : Sweetened only with honey - no refined sugar added.
+    New value                           : to be supplied by product team
+    Location on artwork                 : Back panel, under the allergen line
+    Reason for change                   : The claim names honey, which is being replaced.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 13
+    Element                             : Nutrition - sugars row
+    Current value on artwork            : of which sugars 19.4 g 9.7 g 93.1 g
+    New value                           : to be supplied by product team
+    Location on artwork                 : Back panel, nutrition table, sugars row
+    Reason for change                   : Replacing honey with date syrup changes the sugar values; we will not calculate these.
+    Source (email line or user answer)  : Implied by change C3
+
+  Row 14
+    Element                             : Servings per pack
+    Current value on artwork            : About 10 servings per pack
+    New value                           : to be supplied by product team
+    Location on artwork                 : Back panel, below the nutrition table
+    Reason for change                   : Servings per pack is derived from the pack weight and the serving size; the serving size has not been confirmed.
+    Source (email line or user answer)  : Implied by change C1
+
+  Row 15
+    Element                             : Nutrition - per pack column header
+    Current value on artwork            : per pack (480 g)
+    New value                           : per pack (600 g)
+    Location on artwork                 : Back panel, nutrition table, fourth column header
+    Reason for change                   : The per-pack column is labelled with the pack weight.
+    Source (email line or user answer)  : Implied by change C1
+
+  Row 16
+    Element                             : Barcode
+    Current value on artwork            : 5 012345 678900
+    New value                           : Leave barcode area empty (clear box, do not place any code); new code to follow from GS1 team
+    Location on artwork                 : Back panel, bottom-left, under the barcode
+    Reason for change                   : A new GTIN is required for the new pack size and is not available yet.
+    Source (email line or user answer)  : Email: "The new barcode is coming from the GS1 team next week, so leave that empty for now"
+
+2. DO NOT CHANGE (9 items)
+
+  - Product name | Front panel, upper third | Brand asset - do not touch.
+  - Brand name | Front panel, top-left | Brand asset - do not touch.
+  - Fish mascot | Front panel, centre-left | Brand character - unaffected by these changes.
+  - High in fibre claim | Front panel, bottom strip | Still accurate - fibre is not affected.
+  - No palm oil claim | Front panel, bottom strip | Still accurate - the new recipe uses sunflower oil only.
+  - Allergen statement | Back panel, under the ingredients | Almonds are unchanged; legally required wording.
+  - Text - Artwork v4 | SKU DFG-BC-480 | do not scale | Back panel, technical marks | Not affected by any requested change - leave exactly as is.
+  - Legal text - Dancing Fish Granola Co., Unit 7 Harbour Works,... | Back panel, legal block | Not affected by any requested change - leave exactly as is.
+  - Text - Store in a cool, dry place. Once opened, reseal... | Back panel, storage instructions | Not affected by any requested change - leave exactly as is.
+
+3. OPEN ITEMS (8)
+
+  - Barcode (R16): Area to be left empty on this revision; new value awaited from an external party before the next artwork round. (owner: GS1 team)
+  - Unanswered question Q1: The brief mentions 3 changes, but the email contains 5 separate items (net weight, ingredients list - oil, ingredients list - sweetener, front-of-pack marketing line, barcode). Is that grouping right? (owner: Product team)
+  - Unanswered question Q2: What is the new declared ingredient order for the 600 g recipe? (blocks rows: R9, R10, R11) (owner: Product team)
+  - Unanswered question Q3: Now that honey is replaced by date syrup, should the vegetarian logo stay, change to vegan, or be removed? (blocks rows: R7) (owner: Product team)
+  - Unanswered question Q4: What are the new nutrition values for the reformulated recipe? (blocks rows: R13) (owner: Product team)
+  - Unanswered question Q5: How many servings should the 600 g pack declare? (blocks rows: R14) (owner: Product team)
+  - Unanswered question Q6: What is the new value for “Product descriptor (front)”? (blocks rows: R1) (owner: Product team)
+  - Unanswered question Q7: What is the new value for “Honey sweetening claim”? (blocks rows: R12) (owner: Product team)
+
+4. GROUPING NOTE
+  Grouped as the task statement's three changes plus one pending item: (1) net weight 480 g -> 600 g, (2) recipe = oil + sweetener, (3) front-of-pack marketing line, and the barcode as a pending item.
