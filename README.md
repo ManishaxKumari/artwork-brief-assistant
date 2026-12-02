@@ -163,23 +163,55 @@ pip install -r requirements.txt
 
 ### API key
 
-The Claude API is billed separately from a Claude Pro subscription.
-
 ```bash
 cp .env.example .env
 ```
 
-Then create a key at [console.anthropic.com](https://console.anthropic.com), add a
-small amount of credit, **set a low monthly spend limit**, and put the key in
-`.env`:
+Two providers are supported, chosen with `LLM_PROVIDER` in `.env`. The eight
+stages and all their prompts are identical either way — the difference lives
+entirely in `src/llm.py`.
+
+| | `gemini` (free) | `anthropic` (paid) |
+|---|---|---|
+| Cost | Free tier, not a trial, does not expire | No free tier; needs prepaid credit |
+| Get a key | [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys), no card | [console.anthropic.com](https://console.anthropic.com) |
+| Default model | `gemini-3.8-flash` | `claude-sonnet-5-5` |
+| Structured output | `response_format` constrains decoding to the JSON Schema | Forced tool call |
+| Vision | Yes (needed to read the artwork) | Yes |
+
+**Free route** — put this in `.env` and nothing else:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
-MODEL_ID=claude-sonnet-5-5
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=...
 ```
+
+**Paid route** — create the key, add a little credit, **set a low monthly spend
+limit**, then:
+
+```
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Leave `MODEL_ID` blank to take the provider's default. Gemini model ids change
+often, so if you set one, copy it from
+[aistudio.google.com](https://aistudio.google.com) rather than from a tutorial.
 
 `.env` is git-ignored. The key is read from the environment only and is never
-printed, logged or committed.
+printed, logged or committed — `Settings.describe()` reports only whether a key
+is present.
+
+#### Two things to know about the free tier
+
+- **Rate limits.** The free tier allows a limited number of requests per minute,
+  and the artwork stage makes two calls per page. A multi-page pack can
+  legitimately hit a 429; `src/llm.py` detects that and waits for the quota
+  window rather than giving up. Lowering `MAX_PAGES` reduces the number of calls.
+- **Temperature is ignored.** Gemini 3.6+ and Gemini 4 ignore `temperature` and
+  return deprecation warnings, so the Gemini path does not send it. Determinism
+  does not depend on it: rows are always sorted by page, panel, region then
+  position before export, so the table is stable regardless of provider.
 
 ### Run
 
@@ -203,7 +235,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-190 tests, and **they all run with no API key and no network**: every stage
+229 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -262,6 +294,14 @@ the real pack.
   the grounding check catch a lot, but on a dense back panel an element can still
   be missed. The protect list makes misses visible: an element that appears in
   neither list is reported by `coverage_report`.
+- **The Gemini path's live call is less exercised than the Claude one.** Its
+  request translation, response parsing and error classification are unit
+  tested against a stub, and the payload shape is validated against the real
+  SDK, but it has had less real-world mileage than the Anthropic path.
+- **Very complex schemas.** Gemini compiles the JSON Schema into a decoding
+  grammar and rejects schemas that are too deep or too branchy. The schemas
+  here are flattened (`$ref`s inlined) partly for that reason. If a stage ever
+  fails with `INVALID_ARGUMENT`, that is the cause.
 - **Cost.** Each run is roughly one call for the email, two per artwork page, one
   for impact and one for conflicts. Images are downscaled to 2000 px and pages
   capped at 8; stage results are cached by request hash during development.
@@ -274,7 +314,8 @@ the real pack.
 app.py                          Streamlit review UI (phase 8)
 src/
   config.py                     Environment settings; API key handling
-  llm.py                        The ONLY place that calls the API
+  llm.py                        The ONLY place that calls a model API
+                                (both the Anthropic and Gemini backends)
   models.py                     Every Pydantic schema
   normalise.py                  Quote normalisation, grounding, unit conversion
   ingest.py                     Phase 1 - artwork and email loading
@@ -292,7 +333,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          190 tests, all runnable without an API key
+tests/                          229 tests, all runnable without an API key
 docs/pipeline.md                Stage-by-stage contract
 ```
 

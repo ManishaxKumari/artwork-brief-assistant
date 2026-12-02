@@ -1,4 +1,9 @@
+# --- model providers: install at least one ---
+# anthropic is paid; google-genai has a free tier. Both are listed so the
+# provider switch in .env works either way.
 anthropic>=0.40.0
+# 3.6+ required: the Interactions API used by src/llm.py arrived in 3.x.
+google-genai>=3.6.0
 pymupdf>=1.24.0
 pillow>=10.2.0
 pydantic>=2.6.0

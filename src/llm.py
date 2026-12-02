@@ -1,4 +1,13 @@
-"""The single place this project talks to the Anthropic API.
+"""The single place this project talks to a model API.
+
+Two providers, one entry point:
+
+  * **anthropic** - a forced tool call guarantees schema-valid JSON
+  * **gemini**    - `response_format` constrains decoding to the same JSON
+                    Schema, for the Google AI Studio free tier
+
+Set `LLM_PROVIDER` in `.env`. The eight stages and all their prompts are
+identical either way: the provider difference lives entirely in this file.
 
 Everything goes through `forced_tool_call`:
 
@@ -9,7 +18,7 @@ Everything goes through `forced_tool_call`:
   * one seam for tests: the whole suite monkeypatches this function, which is
     why `pytest` passes with no API key and no network
 
-CLAUDE.md: no other module may import `anthropic` directly.
+CLAUDE.md: no other module may import a provider SDK directly.
 """
 
 from __future__ import annotations
@@ -150,7 +159,9 @@ def forced_tool_call(
         "messages": [{"role": "user", "content": content}],
     }
 
-    key = _cache_key(request)
+    # The provider and model are part of the key: switching provider must not
+    # serve a reply recorded from the other one.
+    key = _cache_key({"provider": SETTINGS.provider, **request})
     cached = _cache_read(key)
     if cached is not None:
         try:
@@ -158,7 +169,10 @@ def forced_tool_call(
         except ValidationError:
             pass  # Stale cache from an older schema - fall through and re-ask.
 
-    data = _call_with_retries(request, tool_name)
+    if SETTINGS.provider == "gemini":
+        data = _call_gemini_with_retries(request, tool_name)
+    else:
+        data = _call_with_retries(request, tool_name)
 
     try:
         result = schema_model.model_validate(data)
@@ -216,3 +230,166 @@ def _extract_tool_input(response: Any, tool_name: str) -> dict[str, Any]:
         f"{tool_name}: the model replied without calling the forced tool "
         f"(stop_reason={getattr(response, 'stop_reason', 'unknown')})"
     )
+
+# --------------------------------------------------------------------------
+# Gemini backend (Google AI Studio free tier)
+# --------------------------------------------------------------------------
+#
+# Why this exists: the Anthropic API has no free tier, and the Gemini free tier
+# does, with vision - which this project needs in order to read the artwork.
+#
+# Gemini has no "forced tool call", so structured output is done with
+# `response_format`, which constrains decoding to a JSON Schema. The effect is
+# the same as forcing a tool: the reply is schema-valid JSON, never prose to
+# parse. The request we build for Anthropic is translated here, so the eight
+# stages and their prompts are completely unchanged.
+
+
+def _anthropic_blocks_to_gemini_input(content: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Translate Anthropic content blocks into Gemini `input` items.
+
+    Anthropic nests image data under "source"; Gemini puts `data` and
+    `mime_type` on the item itself. Text blocks are the same shape in both.
+    Order is preserved, so a prompt that says "this page" still refers to the
+    image that precedes it.
+    """
+    items: list[dict[str, Any]] = []
+    for block in content:
+        kind = block.get("type")
+        if kind == "text":
+            items.append({"type": "text", "text": block.get("text", "")})
+        elif kind == "image":
+            source = block.get("source", {})
+            items.append(
+                {
+                    "type": "image",
+                    "data": source.get("data", ""),
+                    "mime_type": source.get("media_type", "image/png"),
+                }
+            )
+        else:
+            raise LLMError(f"Cannot send a {kind!r} content block to Gemini")
+    return items
+
+
+def _gemini_status_code(exc: Exception) -> int | None:
+    """Pull an HTTP status code off a Gemini SDK error, if it carries one."""
+    for attribute in ("code", "status_code", "status"):
+        value = getattr(exc, attribute, None)
+        if isinstance(value, int):
+            return value
+    return None
+
+
+def _gemini_is_rate_limit(exc: Exception) -> bool:
+    if _gemini_status_code(exc) == 429:
+        return True
+    text = str(exc).lower()
+    return "429" in text or "resource_exhausted" in text or "rate limit" in text
+
+
+def _gemini_is_retryable(exc: Exception) -> bool:
+    """Retry rate limits and server errors; fail fast on a bad request.
+
+    Rate limits matter here: the free tier has a low requests-per-minute
+    allowance and the artwork stage makes two calls per page, so a multi-page
+    pack will legitimately hit 429 and must wait rather than give up.
+    """
+    if _gemini_is_rate_limit(exc):
+        return True
+    code = _gemini_status_code(exc)
+    if code is not None:
+        return 500 <= code < 600
+    text = str(exc).lower()
+    return any(
+        marker in text
+        for marker in ("unavailable", "internal error", "deadline", "timed out", "timeout")
+    )
+
+
+def _gemini_retry_delay(attempt: int, rate_limited: bool) -> float:
+    """Backoff with jitter. A rate limit waits long enough for the quota window."""
+    if rate_limited:
+        # Free-tier quotas are per minute, so short retries are pointless.
+        return min(60.0, 15.0 * attempt) + random.uniform(0, 1.5)
+    return BASE_DELAY_SECONDS * (2 ** (attempt - 1)) + random.uniform(0, 0.5)
+
+
+def _call_gemini_with_retries(request: dict[str, Any], tool_name: str) -> dict[str, Any]:
+    """Send the request to Gemini and return the parsed JSON object."""
+    try:
+        from google import genai  # imported here so Claude-only installs still work
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise LLMError(
+            "LLM_PROVIDER=gemini needs the Google GenAI SDK. "
+            "Install it with:  pip install google-genai"
+        ) from exc
+
+    client = genai.Client(api_key=require_api_key("gemini"))
+
+    # The tool's input_schema becomes the response schema: same contract, and
+    # the stage still gets a validated Pydantic object back.
+    schema = request["tools"][0]["input_schema"]
+    payload: dict[str, Any] = {
+        "model": request["model"],
+        "system_instruction": request["system"],
+        "input": _anthropic_blocks_to_gemini_input(
+            request["messages"][0]["content"]
+        ),
+        "response_format": {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": schema,
+        },
+        "generation_config": {"max_output_tokens": request["max_tokens"]},
+    }
+    # Deliberately no temperature: Gemini 3.6+ and Gemini 4 ignore it and warn.
+    # Determinism therefore rests on the fixed row sort and the enforcement
+    # passes, not on sampling settings - see README.
+
+    last_error: Exception | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            interaction = client.interactions.create(**payload)
+            return _parse_gemini_json(interaction, tool_name)
+        except LLMError:
+            raise  # our own error - not an API failure, do not retry
+        except Exception as exc:  # SDK error classes vary between versions
+            if not _gemini_is_retryable(exc):
+                raise LLMError(f"{tool_name}: Gemini rejected the request: {exc}") from exc
+            last_error = exc
+            if attempt == MAX_ATTEMPTS:
+                break
+            time.sleep(_gemini_retry_delay(attempt, _gemini_is_rate_limit(exc)))
+
+    hint = ""
+    if last_error is not None and _gemini_is_rate_limit(last_error):
+        hint = (
+            " This looks like the free-tier rate limit. Wait a minute and retry, "
+            "or use a smaller artwork (fewer pages means fewer calls)."
+        )
+    raise LLMError(
+        f"{tool_name}: Gemini did not respond after {MAX_ATTEMPTS} attempts "
+        f"({type(last_error).__name__}: {last_error}).{hint}"
+    )
+
+
+def _parse_gemini_json(interaction: Any, tool_name: str) -> dict[str, Any]:
+    """Read the JSON object out of an Interaction."""
+    text = getattr(interaction, "output_text", None)
+    if not text or not text.strip():
+        raise LLMError(
+            f"{tool_name}: Gemini returned an empty response. If this repeats, the "
+            f"schema may be too complex for constrained decoding - see the README."
+        )
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LLMError(
+            f"{tool_name}: Gemini returned text that is not valid JSON: {text[:200]!r}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise LLMError(
+            f"{tool_name}: expected a JSON object from Gemini, got {type(data).__name__}"
+        )
+    return data
