@@ -16,7 +16,11 @@ from dotenv import load_dotenv
 # Load .env from the repo root if present. Real environment variables win.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ENV_PATH = _REPO_ROOT / ".env"
-load_dotenv(_ENV_PATH, override=False)
+# encoding="utf-8-sig" strips a byte-order mark. Windows editors and
+# PowerShell's `Set-Content -Encoding utf8` write one, and it would otherwise
+# turn the first line into "\ufeffLLM_PROVIDER", which is then silently
+# ignored - producing exactly the same symptom as a missing file.
+load_dotenv(_ENV_PATH, override=False, encoding="utf-8-sig")
 
 # Names people end up with instead of ".env". Notepad silently appends .txt,
 # and "copy .env.example .env" is easy to skip. Checked by the doctor below.
@@ -138,6 +142,35 @@ def diagnose() -> list[str]:
     # 1. Is there a .env file at all?
     if _ENV_PATH.exists():
         lines.append(f"  .env file        : found at {_ENV_PATH}")
+        # Report which settings the file defines - names only, never values.
+        # This catches the commonest case: a .env copied from an older
+        # .env.example that predates the provider switch, so LLM_PROVIDER is
+        # simply absent and the paid provider is used by default.
+        try:
+            text = _ENV_PATH.read_text(encoding="utf-8-sig")
+            defined = [
+                line.split("=", 1)[0].strip()
+                for line in text.splitlines()
+                if "=" in line and not line.lstrip().startswith("#")
+            ]
+            filled = [
+                line.split("=", 1)[0].strip()
+                for line in text.splitlines()
+                if "=" in line
+                and not line.lstrip().startswith("#")
+                and line.split("=", 1)[1].strip()
+            ]
+            lines.append(f"  .env defines     : {', '.join(defined) or '(nothing)'}")
+            empty = [name for name in defined if name not in filled]
+            if empty:
+                lines.append(f"  .env left blank  : {', '.join(empty)}")
+            if "LLM_PROVIDER" not in defined:
+                lines.append(
+                    "                     LLM_PROVIDER is absent - add "
+                    "'LLM_PROVIDER=gemini' for the free tier"
+                )
+        except OSError as exc:
+            lines.append(f"  .env file        : could not be read ({exc})")
     else:
         lines.append(f"  .env file        : NOT FOUND (expected at {_ENV_PATH})")
         found_near_miss = [

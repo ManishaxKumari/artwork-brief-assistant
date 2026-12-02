@@ -518,3 +518,46 @@ class TestConfigDoctor:
         report = "\n".join(config.diagnose())
         assert "misnamed .env" in report
         assert ".env.txt" in report
+
+    def test_a_byte_order_mark_does_not_hide_the_first_setting(self, tmp_path):
+        """Windows editors write a BOM; without utf-8-sig the first key becomes
+        "﻿LLM_PROVIDER" and is silently ignored - the exact same symptom as
+        a missing .env, and far harder to spot."""
+        env_file = tmp_path / ".env"
+        env_file.write_bytes(b"\xef\xbb\xbfLLM_PROVIDER=gemini\nGEMINI_API_KEY=abc\n")
+
+        from dotenv import dotenv_values
+
+        values = dotenv_values(env_file, encoding="utf-8-sig")
+        assert "LLM_PROVIDER" in values, "the BOM swallowed the first setting"
+        assert values["LLM_PROVIDER"] == "gemini"
+
+    def test_it_lists_which_settings_the_env_file_defines(self, monkeypatch, tmp_path):
+        """Names only, never values - the output is meant to be pasteable."""
+        import src.config as config
+
+        monkeypatch.setattr(config, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(config, "_ENV_PATH", tmp_path / ".env")
+        (tmp_path / ".env").write_text(
+            "# a comment\nLLM_PROVIDER=gemini\nGEMINI_API_KEY=secret-xyz\nMODEL_ID=\n"
+        )
+        report = "\n".join(config.diagnose())
+        assert "LLM_PROVIDER, GEMINI_API_KEY, MODEL_ID" in report
+        assert "MODEL_ID" in report
+        assert "secret-xyz" not in report
+        assert "a comment" not in report
+
+    def test_it_says_when_llm_provider_is_absent_from_an_existing_env(
+        self, monkeypatch, tmp_path
+    ):
+        """A .env copied from the pre-provider-switch example silently uses the
+        paid provider; the doctor must call that out by name."""
+        import src.config as config
+
+        monkeypatch.setattr(config, "_REPO_ROOT", tmp_path)
+        monkeypatch.setattr(config, "_ENV_PATH", tmp_path / ".env")
+        (tmp_path / ".env").write_text("ANTHROPIC_API_KEY=\nMODEL_ID=claude-sonnet-5-5\n")
+        monkeypatch.delenv("LLM_PROVIDER", raising=False)
+        report = "\n".join(config.diagnose())
+        assert "LLM_PROVIDER is absent" in report
+        assert "left blank" in report
