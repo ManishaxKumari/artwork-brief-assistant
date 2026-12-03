@@ -78,3 +78,34 @@ class TestTwoPageBag:
         }
         assert [(c.kind, c.text) for c in report.unrequested] == [("added", "FREE")]
         assert "The ounce figure does not match the net weight" in finding_titles(report.pack_checks)
+
+
+# --------------------------------------------------------------------------
+# Flat images: no text layer, so nothing may be claimed
+# --------------------------------------------------------------------------
+
+
+def _flat(name: str) -> Artwork:
+    from tools.make_flat_artwork import build_flat
+
+    return sample(name, build_flat)
+
+
+class TestFlatImages:
+    def test_they_load_as_images_without_text(self):
+        for name in ("example_artwork_flat.png", "example_artwork_v2_good_flat.jpg"):
+            flat = _flat(name)
+            assert flat.file_kind == "image" and not flat.has_live_text
+
+    def test_pack_checks_say_they_cannot_read_rather_than_passing(self):
+        report = run_pack_checks(_flat("example_artwork_flat.png"))
+        assert report.checks_run == [] and report.findings == []
+        assert "no live text layer" in report.notes[0]
+
+    @pytest.mark.parametrize("original_name", ["example_artwork.pdf", "example_artwork_flat.png"])
+    def test_a_flat_revision_never_gets_a_done(self, artwork, original_name):
+        original = artwork if original_name.endswith(".pdf") else _flat(original_name)
+        report = check_revision(load_json(SAMPLE_BRIEF), original, _flat("example_artwork_v2_good_flat.jpg"))
+        assert set(report.counts()) == {"waiting", "check_by_eye"}
+        assert report.problems() == [] and report.unrequested == []
+        assert report.pictures_compared is False

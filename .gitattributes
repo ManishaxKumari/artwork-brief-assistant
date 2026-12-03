@@ -1,2 +1,4 @@
 # PDFs are binary: never convert their line endings (it corrupts the file).
 *.pdf binary
+*.png binary
+*.jpg binary
