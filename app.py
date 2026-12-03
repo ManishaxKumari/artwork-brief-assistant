@@ -18,6 +18,7 @@ excluded from the brief but kept in the audit log.
 from __future__ import annotations
 
 import base64
+import html
 import io
 import traceback
 
@@ -271,7 +272,13 @@ def show_questions(state) -> None:
         st.markdown(f"**{question.id} ({question.kind})** - {question.text}")
         st.caption(f"Why it matters: {question.why_it_matters}")
         if question.evidence:
-            st.code(question.evidence, language=None)
+            # Rendered rather than st.code: a code block does not wrap, so long
+            # evidence was clipped at the right edge - and this is a quotation
+            # from the email or the pack, not code.
+            st.markdown(
+                f'<div class="evidence">{html.escape(question.evidence)}</div>',
+                unsafe_allow_html=True,
+            )
         if question.blocks_rows:
             st.caption(f"Blocks rows: {', '.join(question.blocks_rows)}")
 
@@ -489,15 +496,18 @@ def show_review_table(state) -> None:
         st.warning("No rows were produced. Check the changes and the artwork reading above.")
         return
 
-    status_icon = {
-        "pending": "unreviewed",
-        "accepted": "accepted",
-        "edited": "edited",
-        "rejected": "rejected",
+    # A proof is signed off, amended or dropped - the words a production person
+    # already uses - rather than "accepted / edited / rejected".
+    stamp_for = {
+        "pending": ("waiting", "Not yet signed off"),
+        "accepted": ("signed", "Signed off"),
+        "edited": ("amended", "Amended and signed off"),
+        "rejected": ("dropped", "Dropped from the brief"),
     }
 
     bulk1, bulk2, _ = st.columns([1, 1, 3])
-    if bulk1.button("Accept all unreviewed", width="stretch"):
+    if bulk1.button("Sign off all", width="stretch",
+                    help="Accept every row not yet decided."):
         count = len(state.unreviewed_rows())
         for row in state.unreviewed_rows():
             state.accept_row(row.id)
@@ -507,7 +517,8 @@ def show_review_table(state) -> None:
             ":material/done_all:" if count else ":material/info:",
         )
         st.rerun()
-    if bulk2.button("Clear all decisions", width="stretch"):
+    if bulk2.button("Clear decisions", width="stretch",
+                    help="Set every row back to not-yet-signed-off."):
         for row in state.rows:
             row.status = "pending"
         state.log("user", "reset-review")
@@ -515,20 +526,44 @@ def show_review_table(state) -> None:
         st.rerun()
 
     for row in state.rows:
+        stamp_class, stamp_text = stamp_for[row.status]
         with st.container(border=True):
+            # Full-width ink strip: the row's provenance, in process ink.
+            st.markdown(
+                f'<div class="ink-strip {row.origin}"></div>'
+                f'<span class="prov-{row.origin}" hidden></span>',
+                unsafe_allow_html=True,
+            )
             head, badges = st.columns([3, 1])
             with head:
-                st.markdown(f"**{row.id} - {row.element}**")
-            with badges:
-                st.markdown(f"status: **{status_icon[row.status]}**")
-                if row.verified_on_artwork:
-                    st.markdown(":green[verified on artwork]")
-                else:
-                    st.markdown(":orange[not matched in artwork text]")
+                st.markdown(
+                    f'<span class="row-head"><span class="row-ref">{row.id}</span>'
+                    f"{row.element}</span>",
+                    unsafe_allow_html=True,
+                )
+                marks = []
                 if row.origin == "implied":
-                    st.markdown(":blue[implied change]")
+                    marks.append(
+                        '<span class="mark implied">not in the email</span>'
+                    )
+                else:
+                    marks.append('<span class="mark email">from the email</span>')
                 if row.pending_item:
-                    st.markdown(":orange[pending]")
+                    marks.append('<span class="mark pending">awaiting GS1</span>')
+                elif row.needs_confirmation:
+                    marks.append('<span class="mark pending">needs a value</span>')
+                marks.append(
+                    '<span class="mark quiet">read from artwork</span>'
+                    if row.verified_on_artwork
+                    else '<span class="mark pending">not matched in artwork text</span>'
+                )
+                st.markdown("".join(marks), unsafe_allow_html=True)
+            with badges:
+                st.markdown(
+                    f'<div style="text-align:right">'
+                    f'<span class="stamp {stamp_class}">{stamp_text}</span></div>',
+                    unsafe_allow_html=True,
+                )
 
             left, right = st.columns(2)
             with left:
@@ -546,8 +581,6 @@ def show_review_table(state) -> None:
                 st.text_input(COLUMNS[4], value=row.reason, key=f"rea_{row.id}")
 
             st.caption(f"{COLUMNS[5]}: {row.source}")
-            if row.needs_confirmation:
-                st.caption(":orange[Needs confirmation - no confirmed new value yet.]")
 
             a, b, c, d = st.columns(4)
             if a.button(
@@ -722,75 +755,217 @@ def show_finalise(state) -> None:
 # --------------------------------------------------------------------------
 
 
-# Styling. Kept deliberately small and defensive: Streamlit's internal DOM
-# changes between versions, so every rule here is cosmetic. If a selector stops
-# matching, the app still works, it just looks plainer.
+# --------------------------------------------------------------------------
+# Styling - "press proof"
+# --------------------------------------------------------------------------
+#
+# The visual language is a press proof sheet, because that is what the user is
+# actually doing: signing off artwork changes before they go to print.
+#
+# The four process inks do real work here. A row's left edge is inked by where
+# the change CAME FROM - cyan for what the email asked for, magenta for what
+# the assistant found on the pack that the email never mentioned. That
+# distinction is the whole point of the tool, so it gets the loudest ink and
+# everything else stays in key.
+#
+# Every rule below is cosmetic and defensive: Streamlit's internal DOM changes
+# between versions, so if a selector stops matching the app still works, it
+# just looks plainer.
+
 CUSTOM_CSS = """
 <style>
-/* Toasts bottom-right, out of the way of the sidebar and the title. */
-div[data-testid="stToastContainer"] {
-    top: auto !important;
-    bottom: 1.25rem !important;
-    right: 1.25rem !important;
-    left: auto !important;
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+    --ink-cyan: #0090C8;
+    --ink-magenta: #C8005F;
+    --ink-yellow: #E8A600;
+    --rule: color-mix(in srgb, currentColor 16%, transparent);
+    --sheet: color-mix(in srgb, currentColor 4%, transparent);
 }
 
-/* Keep the artwork visible while the review table scrolls past it, so
-   "Show on artwork" has something to show without scrolling back up. */
+/* --- Proof slug: the technical marks printed in a pack's trim area ------- */
+.proof-slug {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 1rem; flex-wrap: wrap; padding: 0 0 0.5rem;
+    border-bottom: 1.5px solid var(--rule);
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.74rem; letter-spacing: 0.02em; opacity: 0.72;
+}
+.proof-slug .job { font-weight: 500; }
+
+/* --- Colour bar: the control strip printed on every press sheet ----------
+   One patch per brief row, inked in as each is signed off. Progress and
+   press-room reference in the same object. */
+.colour-bar { display: flex; gap: 2px; margin: 0.85rem 0 0.4rem; height: 15px; }
+.colour-bar .patch {
+    flex: 1 1 0; min-width: 3px; border: 1px solid var(--rule);
+    background: transparent; transition: background-color 140ms ease;
+}
+.colour-bar .patch.done { background: currentColor; border-color: currentColor; }
+.colour-bar .patch.done.email { background: var(--ink-cyan); border-color: var(--ink-cyan); }
+.colour-bar .patch.done.implied { background: var(--ink-magenta); border-color: var(--ink-magenta); }
+.colour-bar .patch.dropped {
+    background: repeating-linear-gradient(135deg, var(--rule) 0 2px, transparent 2px 4px);
+}
+
+.bar-caption {
+    display: flex; justify-content: space-between;
+    font-size: 0.78rem; opacity: 0.72; margin-bottom: 0.3rem;
+}
+.bar-caption .tally { font-family: 'IBM Plex Mono', monospace; }
+
+/* --- Row cards: an ink strip across the top, in the provenance colour ----
+   Drawn in our own markup rather than by styling Streamlit's container: the
+   container's test id changes between Streamlit versions, and a rule keyed to
+   it silently stops applying. This cannot. */
+.ink-strip {
+    height: 3px;
+    width: 100%;
+    margin: 0 0 0.55rem;
+    border-radius: 1px;
+}
+.ink-strip.email   { background: var(--ink-cyan); }
+.ink-strip.implied { background: var(--ink-magenta); }
+.ink-strip.open    { background: var(--ink-yellow); }
+
+div[data-testid="stVerticalBlock"]:has(> div .ink-strip) { gap: 0.4rem; }
+
+/* --- Marks: small inline tags carrying provenance and state ------------- */
+.mark {
+    display: inline-block; font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.68rem; line-height: 1.5; padding: 0.05rem 0.4rem;
+    border: 1px solid currentColor; border-radius: 2px;
+    margin-right: 0.3rem; white-space: nowrap;
+}
+.mark.email   { color: var(--ink-cyan); }
+.mark.implied { color: var(--ink-magenta); }
+.mark.pending { color: var(--ink-yellow); }
+.mark.quiet   { opacity: 0.55; }
+
+/* The sign-off mark: a proof stamp, double-ruled like the real thing. */
+.stamp {
+    display: inline-block; font-size: 0.72rem; letter-spacing: 0.05em;
+    padding: 0.1rem 0.5rem; border: 1.5px double currentColor; border-radius: 2px;
+}
+.stamp.signed  { color: #1C7A4A; }
+.stamp.amended { color: var(--ink-cyan); }
+.stamp.dropped { color: var(--ink-magenta); opacity: 0.8; }
+.stamp.waiting { opacity: 0.45; }
+
+.row-head { font-weight: 600; font-size: 1rem; letter-spacing: -0.005em; }
+.row-ref {
+    font-family: 'IBM Plex Mono', monospace; opacity: 0.5;
+    font-weight: 400; margin-right: 0.45rem;
+}
+
+/* --- Transcribed artwork text is set in mono -----------------------------
+   Not a flourish: that text is a verbatim reading of what is physically
+   printed on the pack, and the typeface says "do not paraphrase this". */
+div[data-testid="stTextArea"] textarea {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.82rem; line-height: 1.5;
+}
+
+/* --- Chrome --------------------------------------------------------------*/
+div[data-testid="stToastContainer"] {
+    top: auto !important; bottom: 1.25rem !important;
+    right: 1.25rem !important; left: auto !important;
+}
+/* Evidence: a quotation from the email or the pack, set in the same mono as
+   transcribed artwork text, and wrapped rather than clipped. */
+.evidence {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.78rem; line-height: 1.55;
+    padding: 0.5rem 0.7rem; margin: 0.15rem 0 0.5rem;
+    border-left: 2px solid var(--rule);
+    background: var(--sheet);
+    white-space: pre-wrap; word-break: break-word;
+    opacity: 0.85;
+}
+
+h1 { letter-spacing: -0.025em; font-weight: 700; }
+h2, h3 { letter-spacing: -0.012em; }
+div[data-testid="stHorizontalBlock"] button { white-space: nowrap; }
+
+/* Keep the proof in view while the change list scrolls past it. */
 @media (min-width: 1200px) {
     div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:last-child {
-        position: sticky;
-        top: 3.5rem;
-        align-self: flex-start;
-        max-height: calc(100vh - 4.5rem);
-        overflow-y: auto;
+        position: sticky; top: 3.5rem; align-self: flex-start;
+        max-height: calc(100vh - 4.5rem); overflow-y: auto;
     }
 }
-
-/* Tighter row cards: 16 of them on one page is a lot of vertical space. */
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    border-radius: 10px;
-}
-div[data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stVerticalBlock"] {
-    gap: 0.45rem;
-}
-
-/* Buttons sized consistently, so the four row actions line up. */
-div[data-testid="stHorizontalBlock"] button {
-    white-space: nowrap;
-}
-
-/* Stop long artwork values forcing a horizontal scrollbar. */
-div[data-testid="stTextArea"] textarea { font-size: 0.86rem; }
+@media (prefers-reduced-motion: reduce) { .colour-bar .patch { transition: none; } }
 </style>
 """
 
 
-def status_bar(state) -> None:
-    """A one-glance summary, so progress is visible without scrolling."""
+def proof_slug(state) -> None:
+    """The technical marks a pack carries in its trim area, as a page header.
+
+    Real artwork prints a slug line - job, SKU, version, "do not scale" - in
+    the area that gets trimmed off. Reusing it here tells a production person
+    what they are looking at, in a form they already read every day.
+    """
+    from datetime import date
+
+    pack = state.pack_size or "pack size tbc"
+    product = (state.product or "Berry Crunch").split(" - ")[-1]
+    st.markdown(
+        f'<div class="proof-slug">'
+        f'<span class="job">{product} &nbsp;·&nbsp; {pack} &nbsp;·&nbsp; revision brief v1</span>'
+        f"<span>{date.today():%d.%m.%Y} &nbsp;·&nbsp; for the design agency, not for print</span>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def colour_bar(state) -> None:
+    """A press colour-control strip standing in for a progress bar.
+
+    One patch per brief row, inked when the row is signed off and tinted by
+    where the change came from, so progress and provenance read at once.
+    """
+    patches = []
+    for row in state.rows:
+        classes = ["patch"]
+        if row.status == "rejected":
+            classes.append("dropped")
+        elif row.status in ("accepted", "edited"):
+            classes += ["done", row.origin]
+        patches.append(f'<span class="{" ".join(classes)}"></span>')
+
     reviewed = len(state.rows) - len(state.unreviewed_rows())
+    total = len(state.rows)
     open_questions = len([q for q in state.questions if q.state == "open"])
 
-    a, b, c, d = st.columns(4)
-    a.metric("Brief rows", len(state.rows))
-    b.metric(
-        "Reviewed",
-        f"{reviewed}/{len(state.rows)}",
-        delta=None if reviewed == len(state.rows) else f"{len(state.unreviewed_rows())} left",
-        delta_color="off",
+    left = (
+        "Every change signed off"
+        if total and reviewed == total
+        else f"{reviewed} of {total} changes signed off"
     )
-    c.metric("Open questions", open_questions)
-    d.metric("Protected", len(state.unchanged))
+    tally = [f"{len(state.unchanged)} protected"]
+    if open_questions:
+        tally.insert(0, f"{open_questions} question{'s' if open_questions != 1 else ''} open")
 
-    if state.rows:
-        st.progress(
-            reviewed / len(state.rows),
-            text=(
-                "All rows reviewed - ready to finalise"
-                if reviewed == len(state.rows)
-                else f"Reviewed {reviewed} of {len(state.rows)} rows"
-            ),
-        )
+    st.markdown(
+        f'<div class="colour-bar">{"".join(patches)}</div>'
+        f'<div class="bar-caption"><span>{left}</span>'
+        f'<span class="tally">{" · ".join(tally)}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def ink_key() -> None:
+    """What the inks mean. Shown once, so the colour is readable."""
+    st.markdown(
+        '<div style="font-size:0.76rem;opacity:0.72;margin-bottom:0.35rem">'
+        '<span class="mark email">from the email</span>'
+        '<span class="mark implied">found on the pack</span>'
+        '<span class="mark pending">still open</span>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def main() -> None:
@@ -800,11 +975,16 @@ def main() -> None:
     flush_toasts()
 
     st.title("Artwork Revision Brief Assistant")
-    st.caption(
-        "Reads a product-team email and the pack artwork, finds everything that must "
-        "change (including what the email never mentions), asks when unsure, and "
-        "produces a brief for the design agency with a source on every row."
-    )
+    if st.session_state.get("state") is None:
+        # Only before a run: once there is a brief on screen, the slug line and
+        # colour bar say what this is, and the blurb is just in the way.
+        st.markdown(
+            '<p style="max-width:62ch;opacity:0.78">Reads a product-team email and '
+            "the pack artwork, finds everything that must change — including what the "
+            "email never mentions — asks when unsure, and produces a brief for the "
+            "design agency with a source on every row.</p>",
+            unsafe_allow_html=True,
+        )
 
     artwork_bytes, artwork_name, email_text, change_count, analyse_clicked = sidebar()
 
@@ -844,8 +1024,9 @@ def main() -> None:
         )
         return
 
-    status_bar(state)
-    st.divider()
+    proof_slug(state)
+    colour_bar(state)
+    ink_key()
 
     table_col, art_col = st.columns([3, 2], gap="medium")
     with art_col:

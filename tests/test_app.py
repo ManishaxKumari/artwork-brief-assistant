@@ -77,12 +77,54 @@ class TestRenders:
     def test_the_app_renders_without_an_exception(self, app):
         assert not app.exception
 
-    def test_the_status_bar_summarises_the_session(self, app):
-        labels = [metric.label for metric in app.metric]
-        assert "Brief rows" in labels
-        assert "Reviewed" in labels
-        assert "Open questions" in labels
-        assert "Protected" in labels
+    def test_the_proof_slug_names_the_job(self, app):
+        """The header reuses a pack's trim-area slug line, so a production
+        person can tell at a glance what they are looking at."""
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "proof-slug" in markdown
+        assert "revision brief" in markdown
+        assert "Berry Crunch" in markdown
+
+    def test_the_colour_bar_has_one_patch_per_row_and_a_tally(self, app):
+        """Progress is drawn as a press colour-control strip: one patch per
+        brief row, inked when signed off."""
+        state = app.session_state["state"]
+        markdown = " ".join(block.value for block in app.markdown)
+        assert markdown.count('class="patch') == len(state.rows)
+        assert f"0 of {len(state.rows)} changes signed off" in markdown
+        assert f"{len(state.unchanged)} protected" in markdown
+
+    def test_the_colour_bar_inks_a_patch_once_a_row_is_signed_off(self, app):
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "patch done" in markdown
+        assert "1 of" in markdown
+
+    def test_the_ink_key_explains_what_the_colours_mean(self, app):
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "from the email" in markdown
+        assert "found on the pack" in markdown
+
+    def test_each_row_is_inked_by_where_the_change_came_from(self, app):
+        """Cyan for what the email asked for, magenta for what the assistant
+        found on the pack. That distinction is the product."""
+        state = app.session_state["state"]
+        markdown = " ".join(block.value for block in app.markdown)
+        implied = sum(1 for r in state.rows if r.origin == "implied")
+        from_email = sum(1 for r in state.rows if r.origin == "email")
+        assert implied and from_email, "fixture should contain both origins"
+        assert markdown.count('class="prov-implied"') == implied
+        assert markdown.count('class="prov-email"') == from_email
+        assert "not in the email" in markdown
+
+    def test_rows_carry_a_proof_stamp_in_production_language(self, app):
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "Not yet signed off" in markdown
+
+    def test_the_stamp_changes_when_a_row_is_signed_off(self, app):
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "Signed off" in markdown
 
     def test_every_row_offers_the_four_actions(self, app):
         labels = [button.label for button in app.button]
@@ -109,7 +151,7 @@ class TestFeedback:
         assert app.session_state["state"].row("R1").status == "rejected"
 
     def test_accept_all_reports_how_many(self, app):
-        bulk = [b for b in app.button if b.label == "Accept all unreviewed"][0]
+        bulk = [b for b in app.button if b.label == "Sign off all"][0]
         total = len(app.session_state["state"].rows)
         bulk.click().run()
 

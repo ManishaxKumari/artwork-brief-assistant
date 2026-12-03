@@ -1,0 +1,42 @@
+# Theme: "press proof"
+#
+# This is a prepress tool, so it borrows the visual language of a press proof
+# sheet rather than a generic dashboard. The palette is the four process inks -
+# cyan, magenta, yellow, key - and the ink is not decoration: it encodes where
+# a change came from.
+#
+#   cyan     a change the email asked for
+#   magenta  a change the assistant found that the email never mentioned
+#   yellow   something still unresolved
+#   key      everything else
+#
+# Defined for both light and dark so you keep whichever you prefer; the inks
+# carry the identity either way. Delete this file for stock Streamlit.
+
+[theme]
+base = "light"
+primaryColor = "#0090C8"                 # cyan: the primary action ink
+backgroundColor = "#F2F2EE"              # proof board, cool rather than cream
+secondaryBackgroundColor = "#FBFBF9"      # the sheet itself
+textColor = "#141414"                    # key
+borderColor = "#D9D9D2"
+linkColor = "#0077A8"
+
+font = "Archivo"
+headingFont = "Archivo"
+codeFont = "IBM Plex Mono"
+baseRadius = "0.25rem"                   # proofs are trimmed square, not pill-shaped
+buttonRadius = "0.25rem"
+
+codeBackgroundColor = "#ECECE6"
+codeTextColor = "#141414"
+
+[theme.dark]
+backgroundColor = "#16181B"
+secondaryBackgroundColor = "#1E2126"
+textColor = "#ECECE6"
+borderColor = "#31353B"
+primaryColor = "#2AB3E8"
+linkColor = "#52C4F0"
+codeBackgroundColor = "#232730"
+codeTextColor = "#ECECE6"

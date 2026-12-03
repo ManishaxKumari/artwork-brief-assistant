@@ -253,6 +253,30 @@ streamlit run app.py
 Upload the artwork, paste the email (the sample loads by default), press
 **Analyse**, answer the questions, review each row, then **Finalise and export**.
 
+### The interface
+
+It is styled as a press proof sheet, because that is what the user is doing:
+signing off artwork changes before they go to print.
+
+The four process inks carry meaning rather than decorate. A row's ink strip
+says where the change came from — **cyan** for what the email asked for,
+**magenta** for what the assistant found on the pack that the email never
+mentioned, **yellow** for anything still unresolved. That distinction is the
+point of the tool, so it gets the loudest colour and everything else stays in
+key.
+
+Progress is drawn as a press colour-control strip: one patch per brief row,
+inked in as each is signed off and tinted by its provenance, so progress and
+where the work came from read at once.
+
+Transcribed artwork text is set in a monospace face. That is not a flourish —
+that text is a verbatim reading of what is physically printed on the pack, and
+the typeface says *do not paraphrase this*.
+
+The theme is in `.streamlit/config.toml` and is defined for both light and
+dark; the inks carry the identity either way. Delete that file for stock
+Streamlit styling.
+
 ### Command line
 
 ```bash
@@ -266,7 +290,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-290 tests, and **they all run with no API key and no network**: every stage
+296 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -370,7 +394,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          290 tests, all runnable without an API key
+tests/                          296 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
