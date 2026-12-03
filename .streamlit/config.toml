@@ -1,42 +1,51 @@
-# Theme: "press proof"
+# Theme: "studio sheet"
 #
-# This is a prepress tool, so it borrows the visual language of a press proof
-# sheet rather than a generic dashboard. The palette is the four process inks -
-# cyan, magenta, yellow, key - and the ink is not decoration: it encodes where
-# a change came from.
+# A near-black sheet, oversized grotesk type, hairline rules, and two loud
+# colours that carry meaning rather than decorate:
 #
-#   cyan     a change the email asked for
-#   magenta  a change the assistant found that the email never mentioned
-#   yellow   something still unresolved
-#   key      everything else
+#   lime    done, signed off, the main action
+#   violet  found on the pack - a change the email never mentioned (the point
+#           of the tool), and anything that needs attention
+#   white   asked for in the email (an outline: it is what you already knew)
+#   dashed  still open - not filled in yet
 #
-# Defined for both light and dark so you keep whichever you prefer; the inks
-# carry the identity either way. Delete this file for stock Streamlit.
+# Every colour is always paired with a word, so nothing relies on colour
+# alone. Locked to dark: the design is built for it. Delete this file for
+# stock Streamlit.
 
 [theme]
-base = "light"
-primaryColor = "#0090C8"                 # cyan: the primary action ink
-backgroundColor = "#F2F2EE"              # proof board, cool rather than cream
-secondaryBackgroundColor = "#FBFBF9"      # the sheet itself
-textColor = "#141414"                    # key
-borderColor = "#D9D9D2"
-linkColor = "#0077A8"
+base = "dark"
+primaryColor = "#D4FF3A"                 # lime: buttons, focus, links
+backgroundColor = "#0E0E0E"              # the sheet
+secondaryBackgroundColor = "#161615"     # cards and inputs, a step lighter
+textColor = "#F2F2EC"                    # off-white, never pure white
+borderColor = "#2A2A27"                  # hairline rules
+linkColor = "#D4FF3A"
 
-font = "Archivo"
-headingFont = "Archivo"
-codeFont = "IBM Plex Mono"
-baseRadius = "0.25rem"                   # proofs are trimmed square, not pill-shaped
-buttonRadius = "0.25rem"
+violetColor = "#8C70FF"
+greenColor = "#D4FF3A"
+yellowColor = "#F0E100"
 
-codeBackgroundColor = "#ECECE6"
-codeTextColor = "#141414"
+font = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+headingFont = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+headingFontWeights = [500, 500, 500, 500, 500, 500]
+baseRadius = "12px"                      # soft cards, like the references
+buttonRadius = "8px"
 
-[theme.dark]
-backgroundColor = "#16181B"
-secondaryBackgroundColor = "#1E2126"
-textColor = "#ECECE6"
-borderColor = "#31353B"
-primaryColor = "#2AB3E8"
-linkColor = "#52C4F0"
-codeBackgroundColor = "#232730"
-codeTextColor = "#ECECE6"
+codeBackgroundColor = "#1C1C1A"
+codeTextColor = "#E6E6DF"
+
+dataframeHeaderBackgroundColor = "#161615"
+dataframeHeaderTextColor = "#A8A8A2"
+dataframeBorderColor = "#2A2A27"
+
+[theme.sidebar]
+backgroundColor = "#121211"
+secondaryBackgroundColor = "#1C1C1A"
+textColor = "#F2F2EC"
+borderColor = "#2A2A27"
+primaryColor = "#D4FF3A"
+linkColor = "#D4FF3A"
+codeBackgroundColor = "#1C1C1A"
+codeTextColor = "#E6E6DF"
