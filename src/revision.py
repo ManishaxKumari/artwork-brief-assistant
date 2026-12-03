@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.brief import load_json
+from src.checks import format_pack_checks
 from src.ingest import load_artwork
 from src.models import RevisionCheckReport
 from src.stages.verify_revision import check_revision
@@ -102,6 +103,10 @@ def format_report(report: RevisionCheckReport) -> str:
         row = getattr(check, "row_id", "") or "Do not change:"
         lines.append(f"  [{VERDICT_LABELS[check.verdict]}] {row} {check.element}")
         lines.append(f"      {check.evidence}")
+
+    # The revision must also add up on its own (barcode digit, weights, ...).
+    lines.append("")
+    lines.append(format_pack_checks(report.pack_checks))
 
     others = [c for c in [*report.rows, *report.protected] if c not in problems]
     lines.append("")

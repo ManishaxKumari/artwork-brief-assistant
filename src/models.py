@@ -306,6 +306,31 @@ class Brief(BaseModel):
 
 
 # --------------------------------------------------------------------------
+# Pack checks - arithmetic and consistency checks on the printed text
+# --------------------------------------------------------------------------
+
+
+class PackFinding(BaseModel):
+    """One thing on the pack that does not add up. Never a suggested new value."""
+
+    check: str = Field(..., description='Which check found it, e.g. "barcode"')
+    title: str = Field(..., description='Short headline, e.g. "Barcode check digit is wrong"')
+    detail: str = Field(..., description="One or two plain sentences, with the numbers that prove it")
+    page: int = 1
+    bbox: list[float] | None = Field(None, description="Where on the page, when known")
+
+
+class PackCheckReport(BaseModel):
+    """What the pack checks looked at and what they found. Built without any model call."""
+
+    checks_run: list[str] = Field(default_factory=list, description="Names of the checks that ran")
+    findings: list[PackFinding] = Field(default_factory=list)
+    notes: list[str] = Field(
+        default_factory=list, description="Why a check could not run, e.g. no text layer"
+    )
+
+
+# --------------------------------------------------------------------------
 # Stage 8 - checking the agency's revised artwork against the brief
 # --------------------------------------------------------------------------
 
@@ -366,6 +391,9 @@ class RevisionCheckReport(BaseModel):
     revised_has_live_text: bool = True
     rows: list[RowCheck] = Field(default_factory=list)
     protected: list[ProtectCheck] = Field(default_factory=list)
+    pack_checks: PackCheckReport = Field(
+        default_factory=PackCheckReport, description="The pack checks, run on the revision"
+    )
 
     def counts(self) -> dict[str, int]:
         """How many rows and protected items got each verdict, for the summary line."""

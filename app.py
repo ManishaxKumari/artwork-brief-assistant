@@ -49,6 +49,7 @@ from src.pipeline import analyse
 from src.revision import VERDICT_LABELS, summary_line
 from src.revision import to_dataframe as to_revision_dataframe
 from src.stages.impact import coverage_report
+from src.stages.pack_checks import CHECK_LABELS
 from src.stages.qa import apply_answer, defer_question, skip_question
 from src.stages.verify_revision import check_revision
 
@@ -362,6 +363,36 @@ def show_inventory(state) -> None:
             width="stretch",
             hide_index=True,
         )
+
+
+def show_pack_checks(report, what: str) -> None:
+    """Arithmetic and consistency checks on the printed text of one artwork.
+
+    `what` names the artwork ("the pack", "the revision"). Opened by default
+    when something does not add up, so a finding is never hidden.
+    """
+    count = len(report.findings)
+    label = f"Pack checks on {what} - " + (
+        f"{count} thing(s) do not add up" if count else "everything adds up"
+    )
+    with st.expander(label, expanded=bool(count), icon=":material/calculate:"):
+        st.caption(
+            "Arithmetic and consistency checks on the printed text - no model call. "
+            "A finding is reported with the numbers that prove it, never fixed: "
+            "it goes to the brief's open items for the product team."
+        )
+        for note in report.notes:
+            st.info(note)
+        if report.checks_run:
+            st.caption(
+                "Checked: " + ", ".join(CHECK_LABELS.get(n, n) for n in report.checks_run)
+            )
+        for finding in report.findings:
+            st.warning(
+                f"{finding.detail}  \nPage {finding.page}.",
+                title=finding.title,
+                icon=":material/error:",
+            )
 
 
 def show_questions(state) -> None:
@@ -997,6 +1028,8 @@ def show_revision_check(state) -> None:
             title="The revision matches the brief",
         )
 
+    show_pack_checks(report.pack_checks, "the revision")
+
     st.dataframe(
         to_revision_dataframe(report),
         hide_index=True,
@@ -1367,6 +1400,7 @@ def main() -> None:
     with table_col:
         show_changes(state)
         show_inventory(state)
+        show_pack_checks(state.pack_checks, "the pack")
         show_questions(state)
         show_review_table(state)
         show_protect_and_open(state)

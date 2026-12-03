@@ -180,6 +180,19 @@ def collect_open_items(state: SessionState) -> list[OpenItem]:
             )
         )
 
+    # Pack checks: something printed on the pack does not add up. Reported,
+    # never fixed - the assistant does not invent the corrected value.
+    # Numbered, because the de-duplication below keys on the label and two
+    # findings can share a title (two wrong barcodes are two problems).
+    for number, finding in enumerate(state.pack_checks.findings, start=1):
+        items.append(
+            OpenItem(
+                item=f"Pack check {number}: {finding.title}",
+                detail=finding.detail,
+                owner="GS1 team" if finding.check == "barcode" else "Product team",
+            )
+        )
+
     # De-duplicate on the item label, keeping the first (richer) detail.
     seen: set[str] = set()
     unique: list[OpenItem] = []

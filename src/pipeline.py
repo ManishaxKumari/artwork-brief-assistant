@@ -19,6 +19,7 @@ from src.stages.conflicts import find_issues, format_questions
 from src.stages.email_changes import extract_changes, format_changes, unverified_quotes
 from src.stages.impact import analyse as analyse_impact
 from src.stages.impact import coverage_report
+from src.stages.pack_checks import run_pack_checks
 from src.state import SessionState
 
 ProgressFn = Callable[[str, str], None]
@@ -51,6 +52,10 @@ def analyse(
     progress("ingest", STAGE_LABELS["ingest"])
     state.artwork = artwork if artwork is not None else load_artwork(artwork_path)
     state.log("system", "ingest", detail=f"{len(state.artwork.pages)} page(s), kind={state.artwork.file_kind}")
+
+    # Arithmetic and consistency checks on the printed text. No model call.
+    state.pack_checks = run_pack_checks(state.artwork)
+    state.log("system", "pack-checks", detail=f"{len(state.pack_checks.findings)} finding(s)")
 
     progress("changes", STAGE_LABELS["changes"])
     state.changes = extract_changes(email_text)

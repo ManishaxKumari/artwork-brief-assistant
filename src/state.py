@@ -18,6 +18,7 @@ from src.models import (
     BriefRow,
     ChangeList,
     Inventory,
+    PackCheckReport,
     ProtectedElement,
     Question,
 )
@@ -35,6 +36,7 @@ class SessionState(BaseModel):
     rows: list[BriefRow] = Field(default_factory=list)
     unchanged: list[ProtectedElement] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
+    pack_checks: PackCheckReport = Field(default_factory=PackCheckReport)
 
     product: str = ""
     pack_size: str = ""

@@ -39,6 +39,7 @@ from src.models import (
     TextSpan,
 )
 from src.normalise import normalise, value_is_grounded
+from src.stages.pack_checks import run_pack_checks
 
 NO_TEXT_LAYER = (
     "The revised artwork has no live text layer (a flat image), so nothing can "
@@ -301,6 +302,9 @@ def check_revision(brief: Brief, original: Artwork, revised: Artwork) -> Revisio
     report = RevisionCheckReport(
         revised_path=revised.path,
         revised_has_live_text=revised.has_live_text,
+        # The revision must add up on its own too: right barcode digit, one
+        # net weight everywhere, a nutrition panel that follows from itself.
+        pack_checks=run_pack_checks(revised),
     )
     for row in brief.rows:
         if row.status == "rejected":  # a rejected row is not part of the brief

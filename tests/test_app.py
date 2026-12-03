@@ -334,3 +334,26 @@ class TestRevisionCheck:
     def test_the_check_is_recorded_in_the_audit_log(self, finalised):
         at = self.check(finalised, "example_artwork_v2_good.pdf")
         assert any(e.action == "check_revision" for e in at.session_state["state"].audit)
+
+
+class TestPackChecksPanel:
+    """The pack checks show for the analysed pack, and open when something is wrong."""
+
+    def test_a_clean_pack_shows_a_closed_panel(self, app):
+        labels = [e.label for e in app.expander]
+        assert "Pack checks on the pack - everything adds up" in labels
+
+    def test_a_finding_opens_the_panel_and_shows_its_numbers(self, analysed_state):
+        from src.models import PackFinding
+
+        state = analysed_state.model_copy(deep=True)
+        state.pack_checks.findings = [
+            PackFinding(check="barcode", title="Barcode check digit is wrong", detail="ends in 1, should be 0")
+        ]
+        at = AppTest.from_file(APP_PATH, default_timeout=120)
+        at.session_state["state"] = state
+        at.session_state["approved_reflow"] = False
+        at.run()
+        assert not at.exception
+        assert "Pack checks on the pack - 1 thing(s) do not add up" in [e.label for e in at.expander]
+        assert any("ends in 1, should be 0" in w.value for w in at.warning)
