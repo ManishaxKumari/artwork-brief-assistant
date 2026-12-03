@@ -7,11 +7,11 @@ rule of the verdict table, then run the whole check on the Berry Crunch sample.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
+from src.brief import load_json
 from src.models import Artwork, Brief, BriefRow, Page, ProtectedElement, TextSpan
 from src.stages.verify_revision import (
     check_protected,
@@ -270,12 +270,8 @@ class TestReport:
 
 
 def sample_brief() -> Brief:
-    """The committed sample brief, rebuilt from its JSON export."""
-    data = json.loads(SAMPLE_BRIEF.read_text(encoding="utf-8"))
-    return Brief(
-        rows=[BriefRow(**r) for r in data["rows_detail"]],
-        do_not_change=[ProtectedElement(**p) for p in data["do_not_change"]],
-    )
+    """The committed sample brief, read back from its JSON export."""
+    return load_json(SAMPLE_BRIEF)
 
 
 class TestBerryCrunchSample:

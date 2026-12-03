@@ -21,7 +21,7 @@ from typing import Any
 import pandas as pd
 
 from src.config import SETTINGS
-from src.models import Brief, BriefRow, OpenItem
+from src.models import Brief, BriefRow, OpenItem, ProtectedElement
 from src.normalise import normalise, strip_for_display
 from src.state import SessionState
 
@@ -278,6 +278,26 @@ def export_json(brief: Brief, path: str | Path | None = None) -> Path:
     }
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def load_json(path: str | Path) -> Brief:
+    """Read a brief back from the JSON that `export_json` wrote.
+
+    Uses `rows_detail` (the full rows, with ids and statuses), not `rows`
+    (the six display columns only). Used by the revision check, which runs
+    later and often on another day than the brief was made.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return Brief(
+        product=data.get("product", ""),
+        pack_size=data.get("pack_size", ""),
+        date=data.get("date", ""),
+        version=data.get("version", "v1"),
+        rows=[BriefRow.model_validate(r) for r in data.get("rows_detail", [])],
+        do_not_change=[ProtectedElement.model_validate(p) for p in data.get("do_not_change", [])],
+        open_items=[OpenItem.model_validate(o) for o in data.get("open_items", [])],
+        grouping_note=data.get("grouping_note", ""),
+    )
 
 
 def export_docx(brief: Brief, path: str | Path | None = None) -> Path:
