@@ -269,3 +269,68 @@ class TestSidebar:
         assert "Changes stated in the task brief" not in " ".join(
             block.value for block in app.markdown
         )
+
+
+class TestRevisionCheck:
+    """Section 8: after the brief is out, check the agency's revised artwork."""
+
+    @pytest.fixture
+    def finalised(self, app):
+        """The app with every row signed off and the brief finalised."""
+        app.checkbox(key="continue_with_open").check().run()
+        [b for b in app.button if b.label == "Sign off all"][0].click().run()
+        [b for b in app.button if b.label == "Finalise and export"][0].click().run()
+        assert not app.exception, app.exception
+        assert app.session_state["finalised"]
+        return app
+
+    @staticmethod
+    def check(at, filename: str):
+        """Upload one of the generated revisions and press the check button."""
+        data = (REPO_ROOT / "samples" / filename).read_bytes()
+        at.file_uploader(key="revised_upload").upload(filename, data)
+        at.run()
+        at.button(key="check_revision").click().run()
+        assert not at.exception, at.exception
+        return at
+
+    def test_the_section_is_hidden_until_the_brief_is_finalised(self, app):
+        assert not [s for s in app.subheader if s.value.startswith("8.")]
+
+    def test_the_section_appears_once_finalised_with_the_button_disabled(self, finalised):
+        assert [s for s in finalised.subheader if s.value.startswith("8.")]
+        assert finalised.button(key="check_revision").disabled
+
+    def test_a_good_revision_is_reported_as_matching(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_good.pdf")
+        assert at.session_state["revision_report"].problems() == []
+        assert [s for s in at.success if "matches the brief" in s.value]
+        assert any("matches the brief" in t.value for t in at.toast)
+
+    def test_a_careless_revision_lists_each_problem(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        report = at.session_state["revision_report"]
+        assert len(report.problems()) == 3
+        assert any("3 item(s) need attention" in t.value for t in at.toast)
+        # One "Show on revision" button per problem that has leftover text to box.
+        shows = [b for b in at.button if b.label == "Show on revision"]
+        assert len(shows) == 2
+
+    def test_show_on_revision_boxes_the_leftover_text(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        [b for b in at.button if b.label == "Show on revision"][0].click().run()
+        assert not at.exception
+        highlight = at.session_state["revision_highlight"]
+        assert highlight["page"] == 1 and len(highlight["bbox"]) == 4
+        assert any("leftover text boxed" in t.value for t in at.toast)
+
+    def test_the_report_table_and_csv_download_are_offered(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        table = at.dataframe[-1].value
+        assert "Verdict" in table.columns
+        assert (table["Verdict"] == "Missed").sum() == 2
+        assert at.get("download_button")
+
+    def test_the_check_is_recorded_in_the_audit_log(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_good.pdf")
+        assert any(e.action == "check_revision" for e in at.session_state["state"].audit)
