@@ -65,5 +65,9 @@ jobs:
             samples/sample_output/revision_brief_open_items.csv \
             samples/sample_output/checks.json
 
-      - name: Check the artwork generator still runs
-        run: python -m tools.make_example_artwork
+      - name: Check the artwork generators still run
+        run: |
+          python -m tools.make_example_artwork
+          python -m tools.make_bag_artwork
+          python -m tools.make_flat_artwork
+          python -m tools.make_edge_artwork

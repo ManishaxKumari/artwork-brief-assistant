@@ -1,0 +1,20 @@
+From: Dev Menon <dev.menon@dancingfishgranola.co>
+To: Artwork Studio <studio@inkandfinstudio.example>
+Cc: Priya Raghunathan <priya.raghunathan@dancingfishgranola.co>
+Subject: URGENT - Berry Crunch allergen statement
+Date: Wed, 3 Dec 2025 16:40
+
+Hi,
+
+Our new almond supplier also handles peanuts on the same line, so the allergen statement on
+Berry Crunch has to change before the next print. It needs to say it may also contain
+peanuts as well as other nuts.
+
+While you're in there, the storage line should say "use within 3 weeks" instead of 4 - QA
+retested the shelf life after opening.
+
+Please don't touch anything else on the back panel. And the vegetarian logo stays.
+
+Thanks,
+Dev
+Dev Menon | Quality and Regulatory

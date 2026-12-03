@@ -407,11 +407,7 @@ python -m src.revision samples/sample_output/revision_brief.json samples/example
 python -m pytest
 ```
 
-<<<<<<< HEAD
-447 tests, and **they all run with no API key and no network**: every stage
-=======
-323 tests, and **they all run with no API key and no network**: every stage
->>>>>>> 1fe40c3107b6e687a7785f1139ef51b823f6b65d
+483 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -434,6 +430,15 @@ actually produces.
 | `samples/example_artwork.pdf` | A generated stand-in 480 g pack (see the note below) |
 | `samples/example_artwork_v2_good.pdf` | A generated agency revision with every brief row done |
 | `samples/example_artwork_v2_mistakes.pdf` | A generated agency revision with three planted mistakes |
+| `samples/example_bag.pdf` | A second generated pack: a two-page portrait bag (front page 1, back page 2), same wording |
+| `samples/example_bag_v2_good.pdf`, `..._v2_mistakes.pdf` | The bag's agency revisions; the careless one has three different mistakes |
+| `samples/example_artwork_flat.png`, `example_artwork_v2_good_flat.jpg` | Flat images with no text layer: everything falls back to "check by eye" |
+| `samples/example_artwork_v2_unrequested.pdf` | Revision with edits nobody asked for (storage text, best-before line) |
+| `samples/example_artwork_v2_moved.pdf` | Revision with the net weight moved to the back panel |
+| `samples/example_artwork_v2_bad_barcode.pdf` | Revision with a wrong barcode printed where the area should be empty |
+| `samples/example_artwork_v2_no_mascot.pdf` | Revision with the protected fish mascot removed |
+| `samples/example_artwork_checks_fail.pdf` | A 480 g pack where all five pack checks fail |
+| `samples/emails/` | Three more product-team emails to try in the app (see its README) |
 | `samples/recorded_responses.json` | Recorded model replies, used by the tests and the sample generator |
 | `samples/sample_output/` | The finished brief: CSV, JSON, DOCX, PDF, plain text, plus `checks.json` |
 
@@ -528,8 +533,11 @@ src/
     allergens.md                Allergen words for the emphasis check (data, not code)
 tools/
   make_example_artwork.py       Generates the stand-in pack and two agency revisions
+  make_bag_artwork.py           Generates the two-page bag and its revisions
+  make_flat_artwork.py          Renders flat PNG / JPG versions (no text layer)
+  make_edge_artwork.py          Generates the one-problem-each edge cases
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          447 tests, all runnable without an API key
+tests/                          483 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key

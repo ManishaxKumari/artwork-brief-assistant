@@ -173,3 +173,30 @@ class TestEveryPackCheckFails:
         assert "480 g is 16.9 oz" in details
         assert "is 0" in details                       # the right barcode check digit
         assert '"oat"' in details                      # the plain allergen
+
+
+# --------------------------------------------------------------------------
+# Extra sample emails (for the app; no recorded model replies yet)
+# --------------------------------------------------------------------------
+
+
+class TestExtraEmails:
+    @pytest.mark.parametrize(
+        "name, must_say",
+        [
+            ("email_berry_boost.txt", "NOW WITH MORE BERRIES"),
+            ("email_allergen_update.txt", "may also contain\npeanuts"),
+            ("email_conflicting_thread.txt", "ignore what Sam said below"),
+        ],
+    )
+    def test_each_email_loads(self, name, must_say):
+        from src.ingest import load_email
+
+        text = load_email(SAMPLES / "emails" / name)
+        assert text.startswith("From: ")
+        assert must_say in text
+
+    def test_the_readme_describes_every_email(self):
+        readme = (SAMPLES / "emails" / "README.md").read_text(encoding="utf-8")
+        for path in (SAMPLES / "emails").glob("*.txt"):
+            assert path.name in readme
