@@ -262,8 +262,10 @@ class TestSidebar:
         assert "none yet" in markdown
 
     def test_analyse_sits_in_the_sidebar_with_the_settings_collapsed(self, app):
+        """Once there is a brief, the job bag has moved to the sidebar and the
+        action is labelled for re-running rather than starting."""
         labels = [button.label for button in app.sidebar.button]
-        assert "Analyse" in labels
+        assert "Analyse again" in labels
         assert "Start over" in labels
         # The settings live behind expanders, not loose in the panel.
         assert "Changes stated in the task brief" not in " ".join(
@@ -303,13 +305,87 @@ class TestOutcomeColour:
         )
 
     def test_brackets_in_a_message_cannot_break_the_colour_markup(self):
-        """A stray ']' would end Streamlit's colour span early."""
-        import app as app_module
+        """A stray ']' would end Streamlit's colour span early and leak markup.
 
-        captured = {}
-        app_module.st.session_state = {}
-        app_module.queue_toast("row [R1] failed", tone="alert")
-        queued = app_module.st.session_state["_toasts"][0][0]
-        assert queued.startswith(":red[")
-        assert queued.endswith("]")
-        assert "[R1]" not in queued
+        Tested on the pure helper: an earlier version of this test replaced
+        streamlit.session_state with a plain dict, which is module-global and
+        broke every test that ran after it.
+        """
+        from app import _tone_message
+
+        toned = _tone_message("row [R1] failed", "alert")
+        assert toned.startswith(":red[")
+        assert toned.endswith("]")
+        assert "[R1]" not in toned
+
+    def test_an_untoned_message_is_returned_unchanged(self):
+        from app import _tone_message
+
+        assert _tone_message("nothing changed", "info") == "nothing changed"
+
+
+class TestInputPanelMoves:
+    """The job bag starts in the main column and moves to the sidebar once
+    there is a brief, so the first screen is about getting started and
+    afterwards the full width belongs to the work."""
+
+    def _fresh(self):
+        at = AppTest.from_file(APP_PATH, default_timeout=120)
+        at.run()
+        return at
+
+    def test_before_a_run_the_inputs_are_in_the_main_column(self):
+        at = self._fresh()
+        assert not at.exception
+        main_labels = [b.label for b in at.main.button]
+        assert "Analyse" in main_labels
+        assert "Analyse" not in [b.label for b in at.sidebar.button]
+
+    def test_before_a_run_nothing_from_the_brief_is_shown(self):
+        at = self._fresh()
+        # The stylesheet names these classes, so look for rendered content
+        # rather than for the class name itself.
+        markdown = " ".join(block.value for block in at.main.markdown)
+        assert 'class="patch' not in markdown
+        assert "changes signed off" not in markdown
+        assert "Review the brief" not in " ".join(h.value for h in at.main.subheader)
+
+    def test_after_a_run_the_inputs_are_in_the_sidebar(self, app):
+        assert "Analyse again" in [b.label for b in app.sidebar.button]
+        assert "Analyse again" not in [b.label for b in app.main.button]
+
+    def test_analyse_is_disabled_until_both_inputs_are_present(self):
+        """No artwork is uploaded in a test run, so it must not be pressable."""
+        at = self._fresh()
+        analyse = [b for b in at.main.button if b.label == "Analyse"][0]
+        assert analyse.disabled
+
+    def test_start_over_only_appears_once_there_is_something_to_clear(self):
+        at = self._fresh()
+        assert "Start over" not in [b.label for b in at.main.button]
+
+
+class TestDecisionColoursTheCard:
+    """A decided row reads as decided from across the screen, not just from a
+    small badge in the corner."""
+
+    def test_every_row_starts_undecided(self, app):
+        state = app.session_state["state"]
+        assert all(row.status == "pending" for row in state.rows)
+
+    def test_signing_off_changes_the_card_key_to_accepted(self, app):
+        """The key carries the status, which is what the CSS colours on."""
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        assert app.session_state["state"].row("R1").status == "accepted"
+
+    def test_dropping_changes_the_card_key_to_rejected(self, app):
+        [b for b in app.button if b.label == "Reject"][0].click().run()
+        assert app.session_state["state"].row("R1").status == "rejected"
+
+    def test_accept_is_not_a_primary_button(self, app):
+        """type='primary' paints a solid cyan fill, which fought the green."""
+        import re
+
+        source = Path(APP_PATH).read_text(encoding="utf-8")
+        accept_block = source[source.index('"Accept",') : source.index('"Save edits",')]
+        assert 'type="primary"' not in accept_block

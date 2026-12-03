@@ -82,11 +82,21 @@ def queue_toast(
     that needs attention. A reader should know the outcome from the colour
     before reading the words.
     """
+    st.session_state.setdefault("_toasts", []).append((_tone_message(message, tone), icon))
+
+
+def _tone_message(message: str, tone: str) -> str:
+    """Wrap a message in Streamlit's colour markdown for its tone.
+
+    Pure, so it can be tested on its own - the escaping matters, because a
+    stray ']' inside the span would end the colour early and leak markup into
+    the message.
+    """
     colour = _TONE_COLOUR.get(tone)
-    if colour:
-        # Streamlit's colour markdown chokes on brackets inside the span.
-        message = f":{colour}[{message.replace('[', '(').replace(']', ')')}]"
-    st.session_state.setdefault("_toasts", []).append((message, icon))
+    if not colour:
+        return message
+    safe = message.replace("[", "(").replace("]", ")")
+    return f":{colour}[{safe}]"
 
 
 def flush_toasts() -> None:
@@ -179,15 +189,29 @@ def _setup_warnings() -> None:
         )
 
 
-def sidebar() -> tuple[bytes | None, str, str, int, bool]:
-    with st.sidebar:
+def input_panel(analysed: bool) -> tuple[bytes | None, str, str, int, bool]:
+    """The job bag: artwork in, change request in, Analyse.
+
+    It lives in the main column until there is a brief to show, then moves to
+    the sidebar - so the first screen is about getting started, and afterwards
+    the whole width belongs to the work. Every widget is keyed, so its value
+    survives the move.
+    """
+    if analysed:
+        target = st.sidebar
+    else:
+        # Centred at a readable measure. Done with columns rather than a CSS
+        # wrapper: Streamlit renders each element in its own container, so an
+        # unclosed <div> does not wrap the elements that follow it.
+        _, target, _ = st.columns([1, 3, 1])
+    with target:
         _docket_head()
         _setup_warnings()
 
         # ---- 1. the artwork -------------------------------------------------
-        # The heading has to be written AFTER the widget, because its status
-        # mark depends on what the widget returns. A placeholder reserves the
-        # spot so the label still reads above the thing it labels.
+        # The heading is written AFTER the widget, because its status mark
+        # depends on what the widget returns. A placeholder reserves the spot
+        # so the label still reads above the thing it labels.
         artwork_head = st.empty()
         artwork_note = st.empty()
         upload = st.file_uploader(
@@ -195,6 +219,7 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
             type=["pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff"],
             help="A PDF with live text gives the strongest grounding check.",
             label_visibility="collapsed",
+            key="artwork_upload",
         )
         with artwork_head:
             if upload is not None:
@@ -217,23 +242,27 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
         default_email = ""
         use_sample = False
         if SAMPLE_EMAIL_PATH.exists():
-            use_sample = st.checkbox("Use the sample Berry Crunch email", value=True)
+            use_sample = st.checkbox(
+                "Use the sample Berry Crunch email", value=True, key="use_sample_email"
+            )
             if use_sample:
                 default_email = SAMPLE_EMAIL_PATH.read_text(encoding="utf-8-sig")
 
         email_text = st.text_area(
             "Email text",
             value=default_email,
-            height=170,
+            height=170 if analysed else 230,
             label_visibility="collapsed",
             placeholder="Paste the product team's email here...",
+            key="email_text_input",
         )
 
         # Tucked away: a second full dropzone next to the first one is a lot of
         # furniture for the less common path.
         with st.expander("Upload a .txt instead"):
             email_upload = st.file_uploader(
-                "Email file", type=["txt"], label_visibility="collapsed"
+                "Email file", type=["txt"], label_visibility="collapsed",
+                key="email_upload",
             )
         if email_upload is not None:
             email_text = email_upload.getvalue().decode("utf-8-sig")
@@ -254,14 +283,27 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
 
         # ---- the action, right after the things it acts on ------------------
         st.markdown('<div class="docket-rule"></div>', unsafe_allow_html=True)
+        ready = upload is not None and bool(email_text.strip())
         analyse_clicked = st.button(
-            "Analyse",
+            "Analyse" if not analysed else "Analyse again",
             type="primary",
             width="stretch",
-            help="Read the artwork, work out every change, and draft the brief.",
+            disabled=not ready,
+            help=(
+                "Read the artwork, work out every change, and draft the brief."
+                if ready
+                else "Add the pack artwork and the change request first."
+            ),
+            key="analyse_button",
         )
         st.markdown(
-            '<div class="docket-note">About five model calls, 30-90 seconds.</div>',
+            '<div class="docket-note">'
+            + (
+                "About five model calls, 30-90 seconds."
+                if ready
+                else "Waiting for the artwork and the change request."
+            )
+            + "</div>",
             unsafe_allow_html=True,
         )
 
@@ -272,6 +314,7 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
                 min_value=0,
                 max_value=20,
                 value=3,
+                key="change_count",
                 help=(
                     "The problem statement says 'three changes'. The assistant "
                     "compares this with what the email actually contains and asks "
@@ -281,6 +324,7 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
             st.session_state["approved_reflow"] = st.checkbox(
                 "Designers may re-flow the layout after a removal",
                 value=False,
+                key="reflow_checkbox",
                 help=(
                     "Changes removal wording from 'Remove' to "
                     "'Remove (leave no gap; re-flow layout as needed)'."
@@ -290,7 +334,7 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
         with st.expander("Run configuration"):
             st.json(SETTINGS.describe())
 
-        if st.button("Start over", width="stretch"):
+        if analysed and st.button("Start over", width="stretch", key="start_over"):
             reset()
             st.rerun()
 
@@ -648,7 +692,9 @@ def show_review_table(state) -> None:
 
     for row in state.rows:
         stamp_class, stamp_text = stamp_for[row.status]
-        with st.container(border=True):
+        # The status is in the key, so CSS can colour the whole card by it.
+        # Streamlit gives every keyed element a `st-key-<key>` class.
+        with st.container(border=True, key=f"rowcard_{row.status}_{row.id}"):
             # Full-width ink strip: the row's provenance, in process ink.
             st.markdown(
                 f'<div class="ink-strip {row.origin}"></div>'
@@ -704,10 +750,12 @@ def show_review_table(state) -> None:
             st.caption(f"{COLUMNS[5]}: {row.source}")
 
             a, b, c, d = st.columns(4)
+            # Deliberately NOT type="primary": that paints a solid cyan fill,
+            # and a green label on a blue button is neither green nor legible.
+            # The outcome colours below own these two buttons completely.
             if a.button(
                 "Accept",
                 key=f"acc_{row.id}",
-                type="primary" if row.status == "pending" else "secondary",
                 width="stretch",
                 help="Keep this row in the brief, with any edits above.",
             ):
@@ -1093,29 +1141,57 @@ h2, h3 { letter-spacing: -0.012em; }
 div[data-testid="stHorizontalBlock"] button { white-space: nowrap; }
 
 /* --- Action buttons wear the colour of what they do ----------------------
-   Streamlit gives every keyed element a `st-key-<key>` class, so these are
-   keyed to the real widget keys rather than to a nth-child position that
-   would silently drift. */
-[class*="st-key-acc_"] button {
-    color: var(--ok) !important;
-    border-color: color-mix(in srgb, var(--ok) 45%, transparent) !important;
-}
-[class*="st-key-acc_"] button:hover {
-    background: color-mix(in srgb, var(--ok) 12%, transparent) !important;
-    border-color: var(--ok) !important;
-}
+   Solid fills, not tinted outlines: these are the two decisions the whole
+   review turns on, and they have to be unmistakable at a glance. Keyed to
+   Streamlit's `st-key-<key>` classes, which follow the real widget keys
+   rather than an nth-child position that drifts when the layout changes. */
+[class*="st-key-acc_"] button,
 [class*="st-key-rej_"] button {
-    color: var(--alert) !important;
-    border-color: color-mix(in srgb, var(--alert) 45%, transparent) !important;
+    color: #FFFFFF !important;
+    border: none !important;
+    font-weight: 600;
 }
-[class*="st-key-rej_"] button:hover {
-    background: color-mix(in srgb, var(--alert) 12%, transparent) !important;
-    border-color: var(--alert) !important;
+[class*="st-key-acc_"] button { background: var(--ok) !important; }
+[class*="st-key-acc_"] button:hover,
+[class*="st-key-acc_"] button:focus {
+    background: color-mix(in srgb, var(--ok) 82%, #000) !important;
+    color: #FFFFFF !important;
+}
+[class*="st-key-rej_"] button { background: var(--alert) !important; }
+[class*="st-key-rej_"] button:hover,
+[class*="st-key-rej_"] button:focus {
+    background: color-mix(in srgb, var(--alert) 82%, #000) !important;
+    color: #FFFFFF !important;
+}
+/* Streamlit paints focus and active states in its own primary colour, which
+   would put a blue ring around a green button. */
+[class*="st-key-acc_"] button:active,
+[class*="st-key-rej_"] button:active,
+[class*="st-key-acc_"] button:focus-visible,
+[class*="st-key-rej_"] button:focus-visible {
+    box-shadow: none !important;
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
 }
 [class*="st-key-loc2_"] button:hover {
     color: var(--ink-cyan) !important;
     border-color: var(--ink-cyan) !important;
 }
+
+/* --- A decided row is coloured all the way through -----------------------
+   The ink strip along the top says where the change came from; the card
+   itself says what was decided about it. Two different facts, two surfaces. */
+[class*="st-key-rowcard_accepted_"],
+[class*="st-key-rowcard_edited_"] {
+    background: color-mix(in srgb, var(--ok) 9%, transparent) !important;
+    border-color: color-mix(in srgb, var(--ok) 55%, transparent) !important;
+}
+[class*="st-key-rowcard_rejected_"] {
+    background: color-mix(in srgb, var(--alert) 9%, transparent) !important;
+    border-color: color-mix(in srgb, var(--alert) 55%, transparent) !important;
+}
+/* A dropped row is struck through: it is not going in the brief. */
+[class*="st-key-rowcard_rejected_"] .row-head { text-decoration: line-through; opacity: 0.65; }
 
 /* Alerts in the outcome colours rather than Streamlit's defaults. */
 div[data-testid="stAlertContainer"] { border-radius: 3px; }
@@ -1218,7 +1294,10 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
-    artwork_bytes, artwork_name, email_text, change_count, analyse_clicked = sidebar()
+    analysed = st.session_state.get("state") is not None
+    artwork_bytes, artwork_name, email_text, change_count, analyse_clicked = input_panel(
+        analysed
+    )
 
     if st.session_state.get("error"):
         st.error(st.session_state["error"])
@@ -1250,10 +1329,7 @@ def main() -> None:
 
     state = st.session_state["state"]
     if state is None:
-        st.info(
-            "Upload the pack artwork and the email in the sidebar, then press "
-            "**Analyse**."
-        )
+        # The job bag above is the whole first screen; nothing else to show yet.
         return
 
     proof_slug(state)
