@@ -20,12 +20,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from src.models import Artwork, PackCheckReport, PackFinding
+from src.models import Artwork, Page, PackCheckReport, PackFinding
+from src.normalise import grams_to_oz
 
 # Plain names for each check, in the order they run. Shown in the UI and CLI.
 CHECK_LABELS: dict[str, str] = {
     "barcode": "Barcode check digit",
     "ingredient_percentages": "Ingredient percentages",
+    "net_weight": "Net weight, ounces and servings",
 }
 
 
@@ -202,6 +204,113 @@ def check_ingredient_percentages(artwork: Artwork) -> list[PackFinding]:
 
 
 # --------------------------------------------------------------------------
+# Net weight, ounces and servings
+# --------------------------------------------------------------------------
+
+_NUMBER = r"(\d+(?:[.,]\d+)?)"
+# "NET WT 480 g", "Net weight: 0.6 kg", "net 480g"
+_NET_WEIGHT = re.compile(rf"\bnet\s*(?:wt\.?|weight|contents)?\s*:?\s*{_NUMBER}\s*(kg|g)\b", re.IGNORECASE)
+# "per pack (480 g)"
+_PER_PACK = re.compile(rf"\bper\s+pack\s*\(\s*{_NUMBER}\s*(kg|g)\s*\)", re.IGNORECASE)
+# "(16.9 oz)", "16.9oz"
+_OUNCES = re.compile(rf"(?<![\d.]){_NUMBER}\s*oz\b", re.IGNORECASE)
+# "per 50 g serving"
+_SERVING_SIZE = re.compile(rf"\bper\s+{_NUMBER}\s*g\s+serving\b", re.IGNORECASE)
+# "About 10 servings per pack", "10 servings per pack"
+_SERVINGS = re.compile(rf"\b(about\s+|approx\.?\s+)?{_NUMBER}\s+servings?\s+per\s+pack\b", re.IGNORECASE)
+
+# An ounce figure may differ from the exact conversion by this much (rounding).
+OZ_TOLERANCE = 0.1
+
+
+def _number(text: str) -> float:
+    return float(text.replace(",", "."))
+
+
+def _grams(value: str, unit: str) -> float:
+    return _number(value) * (1000 if unit.lower() == "kg" else 1)
+
+
+def _span_for(page: Page, text: str) -> list[float] | None:
+    """The bbox of the first span that contains `text`, if it sits in one span."""
+    span = next((s for s in page.spans if text in s.text), None)
+    return span.bbox if span else None
+
+
+def check_net_weight(artwork: Artwork) -> list[PackFinding]:
+    """One net weight everywhere, ounces that match it, servings that fit it.
+
+    The reference is the net weight statement (or, if there is none, the
+    per-pack figure). The ounce conversion is the one derivation the project
+    allows (README: derivation versus invention), and here it only CHECKS a
+    printed figure - it never writes one.
+    """
+    findings: list[PackFinding] = []
+    for page in artwork.pages:
+        text = page_text(page)
+
+        # 1. Every gram figure for the whole pack must agree.
+        weights = [(m.group(0), _grams(m.group(1), m.group(2))) for m in _NET_WEIGHT.finditer(text)]
+        weights += [(m.group(0), _grams(m.group(1), m.group(2))) for m in _PER_PACK.finditer(text)]
+        if not weights:
+            continue
+        reference_text, reference = weights[0]
+        for printed, grams in weights[1:]:
+            if grams != reference:
+                findings.append(
+                    PackFinding(
+                        check="net_weight",
+                        title="Two different pack weights are printed",
+                        detail=f'"{reference_text}" says {reference:g} g, but "{printed}" says {grams:g} g.',
+                        page=page.number,
+                        bbox=_span_for(page, printed),
+                    )
+                )
+
+        # 2. Every ounce figure must be the conversion of that weight.
+        expected_oz = grams_to_oz(reference)
+        for match in _OUNCES.finditer(text):
+            printed_oz = _number(match.group(1))
+            if abs(printed_oz - expected_oz) > OZ_TOLERANCE:
+                findings.append(
+                    PackFinding(
+                        check="net_weight",
+                        title="The ounce figure does not match the net weight",
+                        detail=(
+                            f'"{match.group(0)}" is printed, but {reference:g} g is '
+                            f"{expected_oz:g} oz ({reference_text})."
+                        ),
+                        page=page.number,
+                        bbox=_span_for(page, match.group(0)),
+                    )
+                )
+
+        # 3. "About N servings" must fit the weight and the serving size.
+        size = _SERVING_SIZE.search(text)
+        servings = _SERVINGS.search(text)
+        if size and servings:
+            serving_g = _number(size.group(1))
+            printed = _number(servings.group(2))
+            exact = reference / serving_g
+            approximate = bool(servings.group(1))
+            fits = round(exact) == printed if approximate else abs(exact - printed) < 1e-9
+            if not fits:
+                findings.append(
+                    PackFinding(
+                        check="net_weight",
+                        title="The number of servings does not fit the pack weight",
+                        detail=(
+                            f'"{servings.group(0)}" is printed, but {reference:g} g in '
+                            f"{serving_g:g} g servings is {exact:g} servings."
+                        ),
+                        page=page.number,
+                        bbox=_span_for(page, servings.group(0)),
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # Running the checks
 # --------------------------------------------------------------------------
 
@@ -209,6 +318,7 @@ def check_ingredient_percentages(artwork: Artwork) -> list[PackFinding]:
 CHECKS: dict[str, Callable[[Artwork], list[PackFinding]]] = {
     "barcode": check_barcodes,
     "ingredient_percentages": check_ingredient_percentages,
+    "net_weight": check_net_weight,
 }
 
 

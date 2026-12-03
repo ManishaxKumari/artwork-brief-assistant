@@ -14,6 +14,7 @@ from src.models import Artwork, Page, PackFinding, TextSpan
 from src.stages.pack_checks import (
     check_barcodes,
     check_ingredient_percentages,
+    check_net_weight,
     declared_percentage,
     split_top_level,
     gtin_check_digit,
@@ -150,6 +151,71 @@ class TestIngredientPercentages:
 
 
 # --------------------------------------------------------------------------
+# #13 Net weight, ounces and servings
+# --------------------------------------------------------------------------
+
+
+def titles(findings):
+    return [f.title for f in findings]
+
+
+class TestNetWeight:
+    def test_a_consistent_pack_gives_no_finding(self):
+        art = make_artwork(
+            "NET WT 480 g", "(16.9 oz)", "per 50 g serving", "per pack (480 g)", "About 10 servings per pack"
+        )
+        assert check_net_weight(art) == []
+
+    def test_two_different_weights_are_reported(self):
+        art = make_artwork("NET WT 600 g", "per pack (480 g)")
+        findings = check_net_weight(art)
+        assert titles(findings) == ["Two different pack weights are printed"]
+        assert '"NET WT 600 g" says 600 g, but "per pack (480 g)" says 480 g.' == findings[0].detail
+        assert findings[0].bbox == [10.0, 20.0, 200.0, 32.0]   # points at the odd one out
+
+    def test_kilograms_and_grams_are_compared_as_weights(self):
+        assert check_net_weight(make_artwork("Net weight: 0.6 kg", "per pack (600 g)")) == []
+
+    def test_an_ounce_figure_left_from_the_old_weight_is_reported(self):
+        findings = check_net_weight(make_artwork("NET WT 600 g", "(16.9 oz)"))
+        assert titles(findings) == ["The ounce figure does not match the net weight"]
+        assert "600 g is 21.2 oz" in findings[0].detail
+
+    def test_rounding_in_the_ounce_figure_is_allowed(self):
+        assert check_net_weight(make_artwork("NET WT 600 g", "(21.1 oz)")) == []
+
+    def test_about_n_servings_must_round_to_the_real_number(self):
+        art = make_artwork("NET WT 600 g", "per 50 g serving", "About 10 servings per pack")
+        findings = check_net_weight(art)
+        assert titles(findings) == ["The number of servings does not fit the pack weight"]
+        assert "600 g in 50 g servings is 12 servings" in findings[0].detail
+
+    def test_about_allows_rounding_but_an_exact_count_does_not(self):
+        about = make_artwork("NET WT 480 g", "per 50 g serving", "About 10 servings per pack")
+        exact = make_artwork("NET WT 480 g", "per 50 g serving", "10 servings per pack")
+        assert check_net_weight(about) == []
+        assert titles(check_net_weight(exact)) == ["The number of servings does not fit the pack weight"]
+
+    def test_no_weight_printed_no_finding(self):
+        assert check_net_weight(make_artwork("BERRY CRUNCH", "(16.9 oz)")) == []
+
+
+class TestNetWeightOnTheSamples:
+    def test_the_good_revision_still_has_the_old_servings_line(self, revised_good):
+        # The servings row is "to be supplied" in the brief, so the agency left
+        # it - and the pack check shows the pack does not add up until it arrives.
+        assert titles(check_net_weight(revised_good)) == [
+            "The number of servings does not fit the pack weight"
+        ]
+
+    def test_the_careless_revision_contradicts_itself(self, revised_mistakes):
+        assert titles(check_net_weight(revised_mistakes)) == [
+            "Two different pack weights are printed",
+            "The number of servings does not fit the pack weight",
+        ]
+
+
+# --------------------------------------------------------------------------
 # The stage as a whole
 # --------------------------------------------------------------------------
 
@@ -162,7 +228,7 @@ class TestRunPackChecks:
 
     def test_the_sample_pack_adds_up(self, artwork):
         report = run_pack_checks(artwork)
-        assert report.checks_run == ["barcode", "ingredient_percentages"]
+        assert report.checks_run == ["barcode", "ingredient_percentages", "net_weight"]
         assert report.findings == []
 
     def test_findings_become_numbered_open_items(self):
