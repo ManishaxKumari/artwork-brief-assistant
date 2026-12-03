@@ -261,3 +261,74 @@ class TestTextRendering:
         assert "changes required" in text
         assert "do not change" in text
         assert "open items" in text
+
+
+class TestReproducibleDate:
+    """A committed sample must not embed a value that changes overnight.
+
+    The CI drift check regenerates samples/sample_output/ and fails on any
+    difference. With today's date baked into the header, that check failed
+    every midnight for no reason at all.
+    """
+
+    def test_the_date_defaults_to_today(self, state):
+        from datetime import date
+
+        assert build_brief(state).date == date.today().isoformat()
+
+    def test_the_date_can_be_pinned(self, state):
+        assert build_brief(state, brief_date="2026-12-02").date == "2026-12-02"
+
+    def test_a_pinned_date_reaches_every_export(self, state, tmp_path):
+        import json
+
+        brief = build_brief(state, brief_date="2026-12-02")
+        payload = json.loads(
+            export_json(brief, tmp_path / "b.json").read_text(encoding="utf-8")
+        )
+        assert payload["date"] == "2026-12-02"
+        assert "2026-12-02" in format_brief(brief)
+
+    def test_the_sample_generator_pins_a_date(self):
+        """Guards the fix itself: if the pin is removed, CI breaks nightly."""
+        from tools.make_sample_output import SAMPLE_DATE
+
+        assert SAMPLE_DATE
+        assert SAMPLE_DATE[:2] == "20"
+
+
+class TestReproducibleExports:
+    """Regenerating an unchanged brief must produce identical bytes.
+
+    reportlab stamps a creation date and a random document id by default, so
+    the committed sample PDF changed on every run - showing up as a modified
+    file in git and colliding on every pull. The exports run in invariant
+    mode instead.
+
+    Only checked within one environment: a different reportlab version may
+    lay bytes out differently, which is why CI compares the text formats
+    rather than these.
+    """
+
+    def test_the_pdf_is_byte_identical_across_runs(self, brief, tmp_path):
+        import hashlib
+
+        first = export_pdf(brief, tmp_path / "a.pdf").read_bytes()
+        second = export_pdf(brief, tmp_path / "b.pdf").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
+
+    def test_the_docx_is_byte_identical_across_runs(self, brief, tmp_path):
+        import hashlib
+
+        first = export_docx(brief, tmp_path / "a.docx").read_bytes()
+        second = export_docx(brief, tmp_path / "b.docx").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
+
+    def test_the_generated_artwork_is_byte_identical_across_runs(self, tmp_path):
+        import hashlib
+
+        from tools.make_example_artwork import build
+
+        first = build(tmp_path / "a.pdf").read_bytes()
+        second = build(tmp_path / "b.pdf").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()

@@ -314,6 +314,15 @@ Progress is drawn as a press colour-control strip: one patch per brief row,
 inked in as each is signed off and tinted by its provenance, so progress and
 where the work came from read at once.
 
+The job bag starts in the middle of the first screen and moves to the sidebar
+once there is a brief, so the opening screen is about getting started and
+afterwards the full width belongs to the work.
+
+Two further colours sit outside the ink system and say what *happened* to a
+row rather than where it came from: green for signed off, red for dropped or
+failed. Accept and Reject wear them, so does each row's proof stamp, and so do
+the messages that confirm an action.
+
 Transcribed artwork text is set in a monospace face. That is not a flourish —
 that text is a verbatim reading of what is physically printed on the pack, and
 the typeface says *do not paraphrase this*.
@@ -339,7 +348,7 @@ python -m src.revision samples/sample_output/revision_brief.json     samples/exa
 python -m pytest
 ```
 
-357 tests, and **they all run with no API key and no network**: every stage
+323 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —

@@ -85,12 +85,18 @@ def build_brief(
     version: str = "v1",
     approved_reflow: bool = False,
     include_unreviewed: bool = False,
+    brief_date: str | None = None,
 ) -> Brief:
     """Turn the reviewed state into the deliverable.
 
     Rejected rows are excluded (they survive in `state.audit`). By default
     unreviewed rows are excluded too - the UI will not let you finalise with
     any left, but a CLI run can pass `include_unreviewed=True` to see a draft.
+
+    `brief_date` pins the date in the header. A real brief wants today's, but
+    anything that has to be byte-reproducible - the committed sample output,
+    and the CI check that it has not drifted - must not embed a value that
+    changes overnight.
     """
     if include_unreviewed:
         rows = [r for r in state.rows if r.status != "rejected"]
@@ -106,7 +112,7 @@ def build_brief(
     return Brief(
         product=state.product or "Dancing Fish Granola Co. - Berry Crunch",
         pack_size=state.pack_size or _infer_pack_size(state),
-        date=date.today().isoformat(),
+        date=brief_date or date.today().isoformat(),
         version=version,
         rows=final_rows,
         do_not_change=list(state.unchanged),
@@ -385,6 +391,7 @@ def export_docx(brief: Brief, path: str | Path | None = None) -> Path:
 
 def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
     """A clean PDF brief, landscape so the six columns fit."""
+    from reportlab import rl_config
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -399,6 +406,13 @@ def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
     )
 
     path = Path(path) if path else _out_dir() / "revision_brief.pdf"
+
+    # Byte-for-byte reproducible output. By default reportlab stamps a creation
+    # date and a random document id, so regenerating an unchanged brief
+    # produces a different file every time - which makes the committed sample
+    # churn in git and collide on every pull.
+    rl_config.invariant = 1
+
     styles = getSampleStyleSheet()
     cell_style = ParagraphStyle(
         "cell", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=0
@@ -415,6 +429,7 @@ def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
         topMargin=12 * mm,
         bottomMargin=12 * mm,
         title="Artwork Revision Brief",
+        invariant=1,
     )
 
     story: list[Any] = [

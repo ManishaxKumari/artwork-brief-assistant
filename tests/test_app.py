@@ -119,7 +119,7 @@ class TestRenders:
 
     def test_rows_carry_a_proof_stamp_in_production_language(self, app):
         markdown = " ".join(block.value for block in app.markdown)
-        assert "Not yet signed off" in markdown
+        assert "Not signed off" in markdown
 
     def test_the_stamp_changes_when_a_row_is_signed_off(self, app):
         [b for b in app.button if b.label == "Accept"][0].click().run()
@@ -140,14 +140,14 @@ class TestFeedback:
         accept.click().run()
 
         assert not app.exception
-        assert [t for t in app.toast if "accepted" in t.value]
+        assert [t for t in app.toast if "signed off" in t.value]
         assert app.session_state["state"].row("R1").status == "accepted"
 
     def test_rejecting_a_row_says_it_is_excluded(self, app):
         reject = [b for b in app.button if b.label == "Reject"][0]
         reject.click().run()
 
-        assert any("rejected" in t.value for t in app.toast)
+        assert any("dropped" in t.value for t in app.toast)
         assert app.session_state["state"].row("R1").status == "rejected"
 
     def test_accept_all_reports_how_many(self, app):
@@ -155,7 +155,7 @@ class TestFeedback:
         total = len(app.session_state["state"].rows)
         bulk.click().run()
 
-        assert any(str(total) in t.value and "accepted" in t.value for t in app.toast)
+        assert any(str(total) in t.value and "signed off" in t.value for t in app.toast)
         assert not app.session_state["state"].unreviewed_rows()
 
     def test_saving_with_no_change_says_nothing_changed(self, app):
@@ -262,8 +262,10 @@ class TestSidebar:
         assert "none yet" in markdown
 
     def test_analyse_sits_in_the_sidebar_with_the_settings_collapsed(self, app):
+        """Once there is a brief, the job bag has moved to the sidebar and the
+        action is labelled for re-running rather than starting."""
         labels = [button.label for button in app.sidebar.button]
-        assert "Analyse" in labels
+        assert "Analyse again" in labels
         assert "Start over" in labels
         # The settings live behind expanders, not loose in the panel.
         assert "Changes stated in the task brief" not in " ".join(
