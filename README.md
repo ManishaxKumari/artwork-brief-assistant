@@ -273,6 +273,11 @@ Progress is drawn as a press colour-control strip: one patch per brief row,
 inked in as each is signed off and tinted by its provenance, so progress and
 where the work came from read at once.
 
+Two further colours sit outside the ink system and say what *happened* to a
+row rather than where it came from: green for signed off, red for dropped or
+failed. Accept and Reject wear them, so does each row's proof stamp, and so do
+the messages that confirm an action.
+
 Transcribed artwork text is set in a monospace face. That is not a flourish —
 that text is a verbatim reading of what is physically printed on the pack, and
 the typeface says *do not paraphrase this*.
@@ -294,7 +299,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-301 tests, and **they all run with no API key and no network**: every stage
+306 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -398,7 +403,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          301 tests, all runnable without an API key
+tests/                          306 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key

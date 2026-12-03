@@ -67,8 +67,25 @@ SAMPLE_EMAIL_PATH = SETTINGS.repo_root / "samples" / "email.txt"
 # survives the rerun a button press causes.
 
 
-def queue_toast(message: str, icon: str = ":material/check_circle:") -> None:
-    """Remember a message to show after the next rerun."""
+# Streamlit's colour names, by outcome. The message itself is coloured, since
+# st.toast has no tone of its own.
+_TONE_COLOUR = {"ok": "green", "alert": "red", "warn": "orange", "info": None}
+
+
+def queue_toast(
+    message: str, icon: str = ":material/check_circle:", tone: str = "info"
+) -> None:
+    """Remember a message to show after the next rerun.
+
+    `tone` colours it: ok (green) for something that succeeded, alert (red)
+    for something that failed or was dropped, warn (orange) for something
+    that needs attention. A reader should know the outcome from the colour
+    before reading the words.
+    """
+    colour = _TONE_COLOUR.get(tone)
+    if colour:
+        # Streamlit's colour markdown chokes on brackets inside the span.
+        message = f":{colour}[{message.replace('[', '(').replace(']', ')')}]"
     st.session_state.setdefault("_toasts", []).append((message, icon))
 
 
@@ -394,12 +411,17 @@ def show_questions(state) -> None:
             queue_toast(
                 f"{question.id} skipped - affected rows marked 'to be supplied'",
                 ":material/skip_next:",
+                tone="warn",
             )
             st.rerun()
         if c.button("Ask me later", key=f"later_{question.id}",
                     width="stretch"):
             defer_question(state, question.id)
-            queue_toast(f"{question.id} deferred - listed as an open item", ":material/schedule:")
+            queue_toast(
+                f"{question.id} deferred - listed as an open item",
+                ":material/schedule:",
+                tone="warn",
+            )
             st.rerun()
 
     if len(open_questions) > 1:
@@ -422,6 +444,7 @@ def _answer(state, question_id: str, text: str) -> None:
                 f"{question_id}: that answer disagrees with the email - nothing was "
                 f"overwritten. Please confirm which to follow.",
                 ":material/warning:",
+                tone="warn",
             )
         else:
             updated = len(result.row_updates)
@@ -429,9 +452,10 @@ def _answer(state, question_id: str, text: str) -> None:
                 f"{question_id} answered"
                 + (f" - {updated} row{'s' if updated != 1 else ''} updated" if updated else ""),
                 ":material/check_circle:",
+                tone="ok",
             )
     except Exception as exc:  # noqa: BLE001 - surface a friendly message
-        queue_toast(f"Could not apply that answer: {exc}", ":material/error:")
+        queue_toast(f"Could not apply that answer: {exc}", ":material/error:", tone="alert")
     st.rerun()
 
 
@@ -446,7 +470,7 @@ def locate_on_artwork(state, row) -> None:
     st.session_state["selected_row"] = row.id
 
     if element is None:
-        queue_toast(f"{row.id}: no artwork element recorded", ":material/error:")
+        queue_toast(f"{row.id}: no artwork element recorded", ":material/error:", tone="alert")
         return
 
     st.session_state["artwork_page"] = element.page
@@ -455,12 +479,14 @@ def locate_on_artwork(state, row) -> None:
         queue_toast(
             f"{row.id} highlighted on page {element.page} - {element.location}",
             ":material/my_location:",
+            tone="info",
         )
     elif state.artwork and not state.artwork.has_live_text:
         queue_toast(
             f"{row.id}: this artwork is a flat image with no text layer, so exact "
             f"coordinates are not available. Location: {element.location}",
             ":material/info:",
+            tone="warn",
         )
     else:
         queue_toast(
@@ -468,6 +494,7 @@ def locate_on_artwork(state, row) -> None:
             f"{'an illustration' if element.kind == 'image' else 'not matched in the text layer'}). "
             f"Location: {element.location}",
             ":material/info:",
+            tone="warn",
         )
 
 
@@ -592,10 +619,10 @@ def show_review_table(state) -> None:
     # A proof is signed off, amended or dropped - the words a production person
     # already uses - rather than "accepted / edited / rejected".
     stamp_for = {
-        "pending": ("waiting", "Not yet signed off"),
+        "pending": ("waiting", "Not signed off"),
         "accepted": ("signed", "Signed off"),
-        "edited": ("amended", "Amended and signed off"),
-        "rejected": ("dropped", "Dropped from the brief"),
+        "edited": ("amended", "Amended"),
+        "rejected": ("dropped", "Dropped"),
     }
 
     bulk1, bulk2, _ = st.columns([1, 1, 3])
@@ -605,17 +632,18 @@ def show_review_table(state) -> None:
         for row in state.unreviewed_rows():
             state.accept_row(row.id)
         queue_toast(
-            f"{count} row{'s' if count != 1 else ''} accepted" if count
+            f"{count} row{'s' if count != 1 else ''} signed off" if count
             else "Nothing left to review",
             ":material/done_all:" if count else ":material/info:",
+            tone="ok" if count else "info",
         )
         st.rerun()
-    if bulk2.button("Clear decisions", width="stretch",
+    if bulk2.button("Reset", width="stretch",
                     help="Set every row back to not-yet-signed-off."):
         for row in state.rows:
             row.status = "pending"
         state.log("user", "reset-review")
-        queue_toast("All decisions cleared", ":material/restart_alt:")
+        queue_toast("All decisions cleared", ":material/restart_alt:", tone="info")
         st.rerun()
 
     for row in state.rows:
@@ -686,8 +714,9 @@ def show_review_table(state) -> None:
                 changed = _save_edits(state, row.id)
                 state.accept_row(row.id)
                 queue_toast(
-                    f"{row.id} accepted" + (" with your edits" if changed else ""),
+                    f"{row.id} signed off" + (" with your edits" if changed else ""),
                     ":material/check_circle:",
+                    tone="ok",
                 )
                 st.rerun()
             if b.button(
@@ -700,6 +729,7 @@ def show_review_table(state) -> None:
                 queue_toast(
                     f"{row.id} saved" if changed else f"{row.id}: nothing changed",
                     ":material/save:" if changed else ":material/info:",
+                    tone="ok" if changed else "info",
                 )
                 st.rerun()
             if c.button(
@@ -709,7 +739,11 @@ def show_review_table(state) -> None:
                 help="Drop this row from the brief. It stays in the audit log.",
             ):
                 state.reject_row(row.id, reason="rejected in review")
-                queue_toast(f"{row.id} rejected - excluded from the brief", ":material/block:")
+                queue_toast(
+                    f"{row.id} dropped - excluded from the brief",
+                    ":material/block:",
+                    tone="alert",
+                )
                 st.rerun()
             if d.button(
                 "Show on artwork",
@@ -805,6 +839,7 @@ def show_finalise(state) -> None:
         queue_toast(
             f"Brief finalised - {len(brief.rows)} rows exported in 4 formats",
             ":material/task_alt:",
+            tone="ok",
         )
         st.rerun()
 
@@ -870,9 +905,16 @@ CUSTOM_CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
 :root {
+    /* Process inks: these say where a change CAME FROM. */
     --ink-cyan: #0090C8;
     --ink-magenta: #C8005F;
     --ink-yellow: #E8A600;
+    /* Outcome colours: these say what HAPPENED to it. Kept distinct from the
+       inks, because magenta was previously doing both jobs - marking an
+       implied change and marking a dropped one - which is two meanings for
+       one colour. */
+    --ok: #1C7A4A;
+    --alert: #C0362C;
     --rule: color-mix(in srgb, currentColor 16%, transparent);
     --sheet: color-mix(in srgb, currentColor 4%, transparent);
 }
@@ -899,7 +941,11 @@ CUSTOM_CSS = """
 .colour-bar .patch.done.email { background: var(--ink-cyan); border-color: var(--ink-cyan); }
 .colour-bar .patch.done.implied { background: var(--ink-magenta); border-color: var(--ink-magenta); }
 .colour-bar .patch.dropped {
-    background: repeating-linear-gradient(135deg, var(--rule) 0 2px, transparent 2px 4px);
+    /* Struck through in red: dropped, not merely unreviewed. */
+    background: repeating-linear-gradient(135deg,
+        var(--alert) 0 2px, transparent 2px 4px);
+    border-color: var(--alert);
+    opacity: 0.6;
 }
 
 .bar-caption {
@@ -938,12 +984,12 @@ div[data-testid="stVerticalBlock"]:has(> div .ink-strip) { gap: 0.4rem; }
 
 /* The sign-off mark: a proof stamp, double-ruled like the real thing. */
 .stamp {
-    display: inline-block; font-size: 0.72rem; letter-spacing: 0.05em;
+    display: inline-block; white-space: nowrap; font-size: 0.72rem; letter-spacing: 0.05em;
     padding: 0.1rem 0.5rem; border: 1.5px double currentColor; border-radius: 2px;
 }
-.stamp.signed  { color: #1C7A4A; }
+.stamp.signed  { color: var(--ok); }
 .stamp.amended { color: var(--ink-cyan); }
-.stamp.dropped { color: var(--ink-magenta); opacity: 0.8; }
+.stamp.dropped { color: var(--alert); }
 .stamp.waiting { opacity: 0.45; }
 
 .row-head { font-weight: 600; font-size: 1rem; letter-spacing: -0.005em; }
@@ -1045,6 +1091,34 @@ div[data-testid="stToastContainer"] {
 h1 { letter-spacing: -0.025em; font-weight: 700; }
 h2, h3 { letter-spacing: -0.012em; }
 div[data-testid="stHorizontalBlock"] button { white-space: nowrap; }
+
+/* --- Action buttons wear the colour of what they do ----------------------
+   Streamlit gives every keyed element a `st-key-<key>` class, so these are
+   keyed to the real widget keys rather than to a nth-child position that
+   would silently drift. */
+[class*="st-key-acc_"] button {
+    color: var(--ok) !important;
+    border-color: color-mix(in srgb, var(--ok) 45%, transparent) !important;
+}
+[class*="st-key-acc_"] button:hover {
+    background: color-mix(in srgb, var(--ok) 12%, transparent) !important;
+    border-color: var(--ok) !important;
+}
+[class*="st-key-rej_"] button {
+    color: var(--alert) !important;
+    border-color: color-mix(in srgb, var(--alert) 45%, transparent) !important;
+}
+[class*="st-key-rej_"] button:hover {
+    background: color-mix(in srgb, var(--alert) 12%, transparent) !important;
+    border-color: var(--alert) !important;
+}
+[class*="st-key-loc2_"] button:hover {
+    color: var(--ink-cyan) !important;
+    border-color: var(--ink-cyan) !important;
+}
+
+/* Alerts in the outcome colours rather than Streamlit's defaults. */
+div[data-testid="stAlertContainer"] { border-radius: 3px; }
 
 /* Keep the proof in view while the change list scrolls past it. */
 @media (min-width: 1200px) {

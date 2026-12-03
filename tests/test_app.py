@@ -119,7 +119,7 @@ class TestRenders:
 
     def test_rows_carry_a_proof_stamp_in_production_language(self, app):
         markdown = " ".join(block.value for block in app.markdown)
-        assert "Not yet signed off" in markdown
+        assert "Not signed off" in markdown
 
     def test_the_stamp_changes_when_a_row_is_signed_off(self, app):
         [b for b in app.button if b.label == "Accept"][0].click().run()
@@ -140,14 +140,14 @@ class TestFeedback:
         accept.click().run()
 
         assert not app.exception
-        assert [t for t in app.toast if "accepted" in t.value]
+        assert [t for t in app.toast if "signed off" in t.value]
         assert app.session_state["state"].row("R1").status == "accepted"
 
     def test_rejecting_a_row_says_it_is_excluded(self, app):
         reject = [b for b in app.button if b.label == "Reject"][0]
         reject.click().run()
 
-        assert any("rejected" in t.value for t in app.toast)
+        assert any("dropped" in t.value for t in app.toast)
         assert app.session_state["state"].row("R1").status == "rejected"
 
     def test_accept_all_reports_how_many(self, app):
@@ -155,7 +155,7 @@ class TestFeedback:
         total = len(app.session_state["state"].rows)
         bulk.click().run()
 
-        assert any(str(total) in t.value and "accepted" in t.value for t in app.toast)
+        assert any(str(total) in t.value and "signed off" in t.value for t in app.toast)
         assert not app.session_state["state"].unreviewed_rows()
 
     def test_saving_with_no_change_says_nothing_changed(self, app):
@@ -269,3 +269,47 @@ class TestSidebar:
         assert "Changes stated in the task brief" not in " ".join(
             block.value for block in app.markdown
         )
+
+
+class TestOutcomeColour:
+    """Feedback carries its outcome in colour, not just in words.
+
+    Green for something that succeeded, red for something dropped or failed.
+    The colour is applied to the toast's own text because st.toast has no tone
+    of its own.
+    """
+
+    def test_signing_off_is_green(self, app):
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        assert any(t.value.startswith(":green[") for t in app.toast)
+
+    def test_dropping_a_row_is_red(self, app):
+        [b for b in app.button if b.label == "Reject"][0].click().run()
+        assert any(t.value.startswith(":red[") for t in app.toast)
+
+    def test_a_skipped_question_is_amber_not_green(self, app):
+        """Skipping is not a success - it leaves a row unresolved."""
+        skip = [b for b in app.button if b.label.startswith("Skip")][0]
+        skip.click().run()
+        assert any(t.value.startswith(":orange[") for t in app.toast)
+
+    def test_a_neutral_message_is_left_uncoloured(self, app):
+        """Colour should mean something; an informational message gets none."""
+        save = [b for b in app.button if b.label == "Save edits"][0]
+        save.click().run()
+        assert any(
+            "nothing changed" in t.value and not t.value.startswith(":")
+            for t in app.toast
+        )
+
+    def test_brackets_in_a_message_cannot_break_the_colour_markup(self):
+        """A stray ']' would end Streamlit's colour span early."""
+        import app as app_module
+
+        captured = {}
+        app_module.st.session_state = {}
+        app_module.queue_toast("row [R1] failed", tone="alert")
+        queued = app_module.st.session_state["_toasts"][0][0]
+        assert queued.startswith(":red[")
+        assert queued.endswith("]")
+        assert "[R1]" not in queued
