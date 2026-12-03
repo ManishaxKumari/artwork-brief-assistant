@@ -361,11 +361,16 @@ Only two colours are loud, and each has one job:
 
 Every colour sits next to a word, so nothing relies on colour alone.
 
-Each brief row is a card: where the change came from, its decision, the old
-and new value, and **Sign off / Save edits / Drop / Show on artwork**.
-Progress is a strip with one patch per row, filled in as each is signed off.
-The revision check opens with count tiles - done, needs attention, waiting,
-check by eye.
+The email's changes are small tick cards, two to a row. The brief rows are a
+**swipe deck**: one card at a time (where the change came from, its decision,
+the old and new value, and **Sign off / Save edits / Drop / Show on
+artwork**), with a strip of dots, Previous / Next and a row picker. Sign off
+or Drop brings up the next undecided row; "Show all rows" lists them all.
+
+Beside the brief, under the artwork, a rail stays in view as you scroll:
+signed-off and open-question tiles, the colour key, the pack checks, and short
+lists of what to leave alone and what is still open. The revision check opens
+with count tiles - done, needs attention, waiting, check by eye.
 
 The words are written the way a colleague would say them ("A few questions
 first", "Leave these alone", "Check what the agency sent back"), not as

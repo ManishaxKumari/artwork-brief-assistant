@@ -109,6 +109,7 @@ class TestRenders:
         """Cyan for what the email asked for, magenta for what the assistant
         found on the pack. That distinction is the product."""
         state = app.session_state["state"]
+        app.toggle(key="deck_show_all").set_value(True).run()   # every row, not the deck
         markdown = " ".join(block.value for block in app.markdown)
         implied = sum(1 for r in state.rows if r.origin == "implied")
         from_email = sum(1 for r in state.rows if r.origin == "email")
@@ -208,7 +209,10 @@ class TestShowOnArtwork:
         )
         assert no_box is not None, "fixture should contain an illustration row"
 
-        # Driven through the real button, by its key, inside the app runtime.
+        # The deck shows one row at a time: bring that row up first, then
+        # drive the real button, by its key, inside the app runtime.
+        app.session_state["deck_index"] = state.rows.index(no_box)
+        app.run()
         app.button(key=f"loc2_{no_box.id}").click().run()
 
         assert not app.exception
@@ -328,7 +332,7 @@ class TestRevisionCheck:
 
     def test_the_report_table_and_csv_download_are_offered(self, finalised):
         at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
-        table = at.dataframe[-1].value
+        table = next(d.value for d in at.dataframe if "Verdict" in d.value.columns)
         assert "Verdict" in table.columns
         assert (table["Verdict"] == "Missed").sum() == 2
         assert at.get("download_button")
@@ -416,3 +420,48 @@ class TestRevisionRounds:
         text = " ".join(m.value for m in at.markdown)
         assert "Round 2:" in text and "Round 2 compared with round 1" in text
         assert "Fixed (4)" in text
+
+
+class TestSwipeDeck:
+    """The brief rows are reviewed one card at a time."""
+
+    def test_one_row_card_at_a_time_with_a_counter(self, app):
+        state = app.session_state["state"]
+        sign_offs = [b for b in app.button if b.label == "Sign off"]
+        assert len(sign_offs) == 1
+        markdown = " ".join(m.value for m in app.markdown)
+        assert f"1 of {len(state.rows)}" in markdown
+        assert markdown.count('class="dot') == len(state.rows)
+
+    def test_signing_off_moves_to_the_next_undecided_row(self, app):
+        [b for b in app.button if b.label == "Sign off"][0].click().run()
+        assert app.session_state["deck_index"] == 1
+        # And Previous still goes back to the row just signed off.
+        app.button(key="deck_prev").click().run()
+        assert app.session_state["deck_index"] == 0
+
+    def test_next_and_previous_move_one_row(self, app):
+        app.button(key="deck_next").click().run()
+        app.button(key="deck_next").click().run()
+        assert app.session_state["deck_index"] == 2
+        app.button(key="deck_prev").click().run()
+        assert app.session_state["deck_index"] == 1
+        assert app.button(key="deck_prev").disabled is False
+
+    def test_the_first_card_cannot_go_back(self, app):
+        assert app.button(key="deck_prev").disabled
+
+    def test_show_all_lists_every_row(self, app):
+        app.toggle(key="deck_show_all").set_value(True).run()
+        state = app.session_state["state"]
+        assert len([b for b in app.button if b.label == "Sign off"]) == len(state.rows)
+
+
+class TestSideRail:
+    def test_the_rail_lists_what_to_leave_alone_and_what_is_open(self, app):
+        markdown = " ".join(m.value for m in app.markdown)
+        assert "Leave these alone" in markdown and "Still open" in markdown
+        assert 'class="rail-list"' in markdown
+
+    def test_run_configuration_is_gone(self, app):
+        assert "Run configuration" not in [e.label for e in app.expander]

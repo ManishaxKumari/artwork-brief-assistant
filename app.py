@@ -120,6 +120,7 @@ def init_state() -> None:
     st.session_state.setdefault("approved_reflow", False)
     st.session_state.setdefault("selected_row", None)
     st.session_state.setdefault("continue_with_open", False)
+    st.session_state.setdefault("deck_index", 0)
     # Section 8: the agency's revision and the result of checking it.
     for key in REVISION_KEYS:
         st.session_state.setdefault(key, None)
@@ -139,6 +140,7 @@ def reset() -> None:
     for key in ("state", "error", "finalised", "selected_row", "continue_with_open", *REVISION_KEYS):
         st.session_state[key] = None if key != "continue_with_open" else False
     st.session_state["artwork_page"] = 1
+    st.session_state["deck_index"] = 0
     st.session_state["_toasts"] = []
 
 
@@ -383,9 +385,6 @@ def input_panel(analysed: bool) -> tuple[bytes | None, str, str, int, bool]:
                 ),
             )
 
-        with st.expander("Run configuration"):
-            st.json(SETTINGS.describe())
-
         if analysed and st.button("Start over", width="stretch", key="start_over"):
             reset()
             st.rerun()
@@ -412,28 +411,33 @@ def show_changes(state) -> None:
         "find that line word for word, it's flagged.",
     )
 
-    for change in state.changes.changes:
-        badge = "quote checked" if change.quote_verified else "quote not found word for word"
-        badge_style = "done" if change.quote_verified else "implied"
-        with st.container(border=True):
-            left, right = st.columns([3, 1])
-            with left:
-                st.markdown(f"**{change.id} - {change.summary}**")
-                st.markdown(
-                    f"In the email: &ldquo;{change.source_quote}&rdquo;",
-                    help="Copied verbatim from the email",
+    # Small tick cards, two to a row: the change, its tick, and the quote.
+    # Five tall full-width cards made this section feel like a wall of text.
+    changes = state.changes.changes
+    for start in range(0, len(changes), 2):
+        cols = st.columns(2)
+        for col, change in zip(cols, changes[start : start + 2]):
+            with col, st.container(border=True, height="stretch"):
+                tick = (
+                    '<span class="tick ok">&#10003;</span>'
+                    if change.quote_verified
+                    else '<span class="tick warn">?</span>'
                 )
-                st.caption(
-                    f"{change.action} · {change.target} · "
-                    f"new value: {change.new_value or 'not given yet'}"
+                late = (
+                    '<span class="mark pending">value arrives later</span>'
+                    if change.status == "pending"
+                    else ""
                 )
-            with right:
                 st.markdown(
-                    f'<div style="text-align:right"><span class="mark {badge_style}">{badge}</span></div>',
+                    f'<div class="tick-head">{tick}<span class="row-ref">{change.id}</span>'
+                    f'<span class="tick-title">{html.escape(change.summary)}</span></div>'
+                    f'<div class="tick-quote">&ldquo;{html.escape(change.source_quote)}&rdquo;</div>'
+                    f'<div class="tick-meta">{html.escape(change.action)} · '
+                    f'{html.escape(change.target)}'
+                    + ("" if change.quote_verified else " · quote not found word for word")
+                    + f"</div>{late}",
                     unsafe_allow_html=True,
                 )
-                if change.status == "pending":
-                    st.markdown(":orange[value arrives later]")
 
     if state.changes.grouping_note:
         st.info(f"{state.changes.grouping_note}", title="How we grouped them")
@@ -742,26 +746,17 @@ def show_review_table(state) -> None:
     section_head(
         3,
         "The brief, row by row",
-        "Sign off, edit or drop each row. Nothing goes to the agency until every row "
-        "has your decision. Dropped rows stay in the audit log.",
+        "One row at a time. Sign off or drop it and the next undecided row comes up. "
+        "Nothing goes to the agency until every row has your decision.",
     )
 
     if not state.rows:
         st.warning("We couldn't draft any rows. Check the changes and what we read on the pack, above.")
         return
 
-    # A proof is signed off, amended or dropped - the words a production person
-    # already uses - rather than "accepted / edited / rejected".
-    stamp_for = {
-        "pending": ("waiting", "Not signed off"),
-        "accepted": ("signed", "Signed off"),
-        "edited": ("amended", "Amended"),
-        "rejected": ("dropped", "Dropped"),
-    }
-
-    bulk1, bulk2, _ = st.columns([1, 1, 3])
+    bulk1, bulk2, spacer, toggle = st.columns([1, 1, 1.2, 1.4], vertical_alignment="center")
     if bulk1.button("Sign off all", width="stretch",
-                    help="Accept every row not yet decided."):
+                    help="Sign off every row not yet decided."):
         count = len(state.unreviewed_rows())
         for row in state.unreviewed_rows():
             state.accept_row(row.id)
@@ -777,123 +772,197 @@ def show_review_table(state) -> None:
         for row in state.rows:
             row.status = "pending"
         state.log("user", "reset-review")
+        st.session_state["deck_index"] = 0
         queue_toast("All decisions cleared", ":material/restart_alt:", tone="info")
         st.rerun()
+    show_all = toggle.toggle("Show all rows", key="deck_show_all")
 
-    for row in state.rows:
-        stamp_class, stamp_text = stamp_for[row.status]
-        # The status is in the key, so CSS can colour the whole card by it.
-        # Streamlit gives every keyed element a `st-key-<key>` class.
-        with st.container(border=True, key=f"rowcard_{row.status}_{row.id}"):
-            # Full-width ink strip: the row's provenance, in process ink.
+    if show_all:
+        for row in state.rows:
+            _row_card(state, row)
+        return
+
+    # ---- the deck: one card, a strip of dots, previous / next ----------------
+    index = min(max(st.session_state.get("deck_index", 0), 0), len(state.rows) - 1)
+    st.session_state["deck_index"] = index
+    row = state.rows[index]
+
+    dots = []
+    for position, other in enumerate(state.rows):
+        classes = ["dot", other.status]
+        if position == index:
+            classes.append("here")
+        dots.append(f'<span class="{" ".join(classes)}" title="{other.id}"></span>')
+    st.markdown(
+        f'<div class="deck-strip"><span class="deck-dots">{"".join(dots)}</span>'
+        f'<span class="deck-count">{index + 1} of {len(state.rows)}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    _row_card(state, row, in_deck=True)
+
+    nav = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+    back = jump = forward = nav
+    if back.button("Previous", icon=":material/arrow_back:",
+                   disabled=index == 0, key="deck_prev"):
+        st.session_state["deck_index"] = index - 1
+        st.rerun()
+    choice = jump.selectbox(
+        "Jump to row",
+        options=list(range(len(state.rows))),
+        index=index,
+        format_func=lambda i: f"{state.rows[i].id}  {state.rows[i].element}",
+        label_visibility="collapsed",
+        key=f"deck_jump_{index}",
+        width=260,
+    )
+    if choice != index:
+        st.session_state["deck_index"] = choice
+        st.rerun()
+    if forward.button("Next", icon=":material/arrow_forward:", icon_position="right",
+                      disabled=index == len(state.rows) - 1, key="deck_next"):
+        st.session_state["deck_index"] = index + 1
+        st.rerun()
+
+
+def _next_undecided(state, after: int) -> int:
+    """The position of the next row still waiting for a decision, else `after`."""
+    count = len(state.rows)
+    for step in range(1, count + 1):
+        position = (after + step) % count
+        if state.rows[position].status == "pending":
+            return position
+    return after
+
+
+def _row_card(state, row, in_deck: bool = False) -> None:
+    """One brief row: where it came from, the decision, the fields and the actions.
+
+    In the deck, Sign off and Drop move straight on to the next undecided row,
+    so reviewing feels like swiping through a stack rather than scrolling a wall.
+    """
+    # A proof is signed off, amended or dropped - the words a production person
+    # already uses - rather than "accepted / edited / rejected".
+    stamp_for = {
+        "pending": ("waiting", "Not signed off"),
+        "accepted": ("signed", "Signed off"),
+        "edited": ("amended", "Amended"),
+        "rejected": ("dropped", "Dropped"),
+    }
+    stamp_class, stamp_text = stamp_for[row.status]
+    position = state.rows.index(row)
+
+    def advance() -> None:
+        if in_deck:
+            st.session_state["deck_index"] = _next_undecided(state, position)
+
+    # The status is in the key, so CSS can colour the whole card by it.
+    # Streamlit gives every keyed element a `st-key-<key>` class.
+    with st.container(border=True, key=f"rowcard_{row.status}_{row.id}"):
+        st.markdown(
+            f'<div class="ink-strip {row.origin}"></div>'
+            f'<span class="prov-{row.origin}" hidden></span>',
+            unsafe_allow_html=True,
+        )
+        head, badges = st.columns([3, 1])
+        with head:
             st.markdown(
-                f'<div class="ink-strip {row.origin}"></div>'
-                f'<span class="prov-{row.origin}" hidden></span>',
+                f'<span class="row-head"><span class="row-ref">{row.id}</span>'
+                f"{html.escape(row.element)}</span>",
                 unsafe_allow_html=True,
             )
-            head, badges = st.columns([3, 1])
-            with head:
-                st.markdown(
-                    f'<span class="row-head"><span class="row-ref">{row.id}</span>'
-                    f"{row.element}</span>",
-                    unsafe_allow_html=True,
-                )
-                marks = []
-                if row.origin == "implied":
-                    marks.append(
-                        '<span class="mark implied">not in the email</span>'
-                    )
-                else:
-                    marks.append('<span class="mark email">from the email</span>')
-                if row.pending_item:
-                    marks.append('<span class="mark pending">awaiting GS1</span>')
-                elif row.needs_confirmation:
-                    marks.append('<span class="mark pending">needs a value</span>')
-                marks.append(
-                    '<span class="mark quiet">matches the pack</span>'
-                    if row.verified_on_artwork
-                    else '<span class="mark pending">not found on the pack - check by eye</span>'
-                )
-                st.markdown("".join(marks), unsafe_allow_html=True)
-            with badges:
-                st.markdown(
-                    f'<div style="text-align:right">'
-                    f'<span class="stamp {stamp_class}">{stamp_text}</span></div>',
-                    unsafe_allow_html=True,
-                )
+            marks = []
+            if row.origin == "implied":
+                marks.append('<span class="mark implied">not in the email</span>')
+            else:
+                marks.append('<span class="mark email">from the email</span>')
+            if row.pending_item:
+                marks.append('<span class="mark pending">awaiting GS1</span>')
+            elif row.needs_confirmation:
+                marks.append('<span class="mark pending">needs a value</span>')
+            marks.append(
+                '<span class="mark quiet">matches the pack</span>'
+                if row.verified_on_artwork
+                else '<span class="mark pending">not found on the pack - check by eye</span>'
+            )
+            st.markdown("".join(marks), unsafe_allow_html=True)
+        with badges:
+            st.markdown(
+                f'<div style="text-align:right">'
+                f'<span class="stamp {stamp_class}">{stamp_text}</span></div>',
+                unsafe_allow_html=True,
+            )
 
-            left, right = st.columns(2)
-            with left:
-                st.text_area(
-                    COLUMNS[1],
-                    value=row.current_value,
-                    key=f"cur_{row.id}",
-                    height=80,
-                    disabled=True,
-                    help="Read from the artwork - edit the artwork, not the brief.",
-                )
-                st.text_input(COLUMNS[3], value=row.location, key=f"loc_{row.id}")
-            with right:
-                st.text_area(COLUMNS[2], value=row.new_value, key=f"new_{row.id}", height=80)
-                st.text_input(COLUMNS[4], value=row.reason, key=f"rea_{row.id}")
+        left, right = st.columns(2)
+        with left:
+            st.text_area(
+                COLUMNS[1],
+                value=row.current_value,
+                key=f"cur_{row.id}",
+                height=80,
+                disabled=True,
+                help="Read from the artwork - edit the artwork, not the brief.",
+            )
+            st.text_input(COLUMNS[3], value=row.location, key=f"loc_{row.id}")
+        with right:
+            st.text_area(COLUMNS[2], value=row.new_value, key=f"new_{row.id}", height=80)
+            st.text_input(COLUMNS[4], value=row.reason, key=f"rea_{row.id}")
 
-            st.caption(f"{COLUMNS[5]}: {row.source}")
+        st.caption(f"{COLUMNS[5]}: {row.source}")
 
-            a, b, c, d = st.columns(4)
-            # Deliberately NOT type="primary": that paints a solid cyan fill,
-            # and a green label on a blue button is neither green nor legible.
-            # The outcome colours below own these two buttons completely.
-            if a.button(
-                "Sign off",
-                key=f"acc_{row.id}",
-                width="stretch",
-                help="Keep this row in the brief, with any edits above.",
-            ):
-                changed = _save_edits(state, row.id)
-                state.accept_row(row.id)
-                queue_toast(
-                    f"{row.id} signed off" + (" with your edits" if changed else ""),
-                    ":material/check_circle:",
-                    tone="ok",
-                )
-                st.rerun()
-            if b.button(
-                "Save edits",
-                key=f"sav_{row.id}",
-                width="stretch",
-                help="Keep your changes without deciding on the row yet.",
-            ):
-                changed = _save_edits(state, row.id)
-                queue_toast(
-                    f"{row.id} saved" if changed else f"{row.id}: nothing changed",
-                    ":material/save:" if changed else ":material/info:",
-                    tone="ok" if changed else "info",
-                )
-                st.rerun()
-            if c.button(
-                "Drop",
-                key=f"rej_{row.id}",
-                width="stretch",
-                help="Drop this row from the brief. It stays in the audit log.",
-            ):
-                state.reject_row(row.id, reason="rejected in review")
-                queue_toast(
-                    f"{row.id} dropped - excluded from the brief",
-                    ":material/block:",
-                    tone="alert",
-                )
-                st.rerun()
-            if d.button(
-                "Show on artwork",
-                key=f"loc2_{row.id}",
-                width="stretch",
-                help=(
-                    "Draw a red box around this element on the artwork image, "
-                    "so you can see exactly what the designer must change."
-                ),
-            ):
-                locate_on_artwork(state, row)
-                st.rerun()
+        # A wrapping row: on a narrow column the buttons flow onto a second
+        # line instead of being squeezed until their labels are cut off.
+        actions = st.container(horizontal=True, gap="small")
+        a = b = c = d = actions
+        if a.button(
+            "Sign off",
+            key=f"acc_{row.id}",
+            help="Keep this row in the brief, with any edits above.",
+        ):
+            changed = _save_edits(state, row.id)
+            state.accept_row(row.id)
+            advance()
+            queue_toast(
+                f"{row.id} signed off" + (" with your edits" if changed else ""),
+                ":material/check_circle:",
+                tone="ok",
+            )
+            st.rerun()
+        if b.button(
+            "Save edits",
+            key=f"sav_{row.id}",
+            help="Keep your changes without deciding on the row yet.",
+        ):
+            changed = _save_edits(state, row.id)
+            queue_toast(
+                f"{row.id} saved" if changed else f"{row.id}: nothing changed",
+                ":material/save:" if changed else ":material/info:",
+                tone="ok" if changed else "info",
+            )
+            st.rerun()
+        if c.button(
+            "Drop",
+            key=f"rej_{row.id}",
+            help="Drop this row from the brief. It stays in the audit log.",
+        ):
+            state.reject_row(row.id, reason="rejected in review")
+            advance()
+            queue_toast(
+                f"{row.id} dropped - excluded from the brief",
+                ":material/block:",
+                tone="alert",
+            )
+            st.rerun()
+        if d.button(
+            "Show on artwork",
+            key=f"loc2_{row.id}",
+            help=(
+                "Draw a red box around this element on the artwork image, "
+                "so you can see exactly what the designer must change."
+            ),
+        ):
+            locate_on_artwork(state, row)
+            st.rerun()
 
 
 def _save_edits(state, row_id: str) -> bool:
@@ -911,30 +980,76 @@ def _save_edits(state, row_id: str) -> bool:
     return before != after
 
 
-def show_protect_and_open(state) -> None:
+def show_side_rail(state) -> None:
+    """The column under the artwork: the job at a glance, in small boxes.
+
+    Everything here used to be a full-width section further down the page.
+    Moved beside the artwork it fills the empty space there and the main
+    column gets much shorter.
+    """
     brief = build_brief(
         state,
         approved_reflow=st.session_state["approved_reflow"],
         include_unreviewed=True,
     )
+    signed = len(state.rows) - len(state.unreviewed_rows())
+    open_questions = len([q for q in state.questions if q.state == "open"])
+    tiles(
+        [
+            ("lime", f"{signed}/{len(state.rows)}", "Signed off"),
+            ("violet", str(open_questions), "Questions open"),
+        ]
+    )
+    ink_key()
 
-    section_head(4, "Leave these alone", "The designer must keep these exactly as they are.")
-    if brief.do_not_change:
-        st.dataframe(protect_to_dataframe(brief), width="stretch", hide_index=True)
-    else:
-        st.info("Nothing marked as protected yet.")
+    show_pack_checks(state.pack_checks, "the pack")
 
-    section_head(5, "Still open", "Everything waiting on someone, and who that is.")
-    if brief.open_items:
-        st.dataframe(open_items_to_dataframe(brief), width="stretch", hide_index=True)
-    else:
-        st.success("Nothing left open.")
+    with st.container(border=True):
+        st.markdown(
+            f'<div class="rail-title">Leave these alone <span class="rail-count">'
+            f"{len(brief.do_not_change)}</span></div>",
+            unsafe_allow_html=True,
+        )
+        if brief.do_not_change:
+            items = "".join(
+                f'<li><span class="tick ok">&#10003;</span><span>{html.escape(item.element)}'
+                f'<small>{html.escape(item.location)}</small></span></li>'
+                for item in brief.do_not_change
+            )
+            st.markdown(f'<ul class="rail-list">{items}</ul>', unsafe_allow_html=True)
+        else:
+            st.caption("Nothing marked as protected yet.")
 
-    with st.expander("Behind the scenes: grounding, sources, coverage"):
+    with st.container(border=True):
+        st.markdown(
+            f'<div class="rail-title">Still open <span class="rail-count">'
+            f"{len(brief.open_items)}</span></div>",
+            unsafe_allow_html=True,
+        )
+        if brief.open_items:
+            items = "".join(
+                f'<li><span class="tick open">&#9675;</span><span>{html.escape(item.item)}'
+                f"<small>{html.escape(item.owner)}</small></span></li>"
+                for item in brief.open_items
+            )
+            st.markdown(f'<ul class="rail-list">{items}</ul>', unsafe_allow_html=True)
+        else:
+            st.caption("Nothing left open.")
+
+    with st.expander("Full tables and behind the scenes"):
+        if brief.do_not_change:
+            st.dataframe(
+                protect_to_dataframe(brief), width="stretch", hide_index=True,
+                alt="Every element the designer must leave unchanged, with where it is and why",
+            )
+        if brief.open_items:
+            st.dataframe(
+                open_items_to_dataframe(brief), width="stretch", hide_index=True,
+                alt="Every item still open, with its detail and who owns it",
+            )
         report = coverage_report(
             ImpactResult(rows=state.rows, unchanged=state.unchanged), state.inventory
         )
-        st.json(report)
         bad_quotes = [c.id for c in state.changes.changes if not c.quote_verified]
         st.write(
             {
@@ -947,7 +1062,7 @@ def show_protect_and_open(state) -> None:
 
 
 def show_finalise(state) -> None:
-    section_head(6, "Sign it off", "When every row has a decision, export the brief for the agency.")
+    section_head(4, "Sign it off", "When every row has a decision, export the brief for the agency.")
     unreviewed = state.unreviewed_rows()
     blocking = [q for q in state.questions if q.state == "open" and q.blocks_rows]
 
@@ -1161,7 +1276,7 @@ def show_revision_check(state) -> None:
         return
 
     section_head(
-        7,
+        5,
         "Check what the agency sent back",
         "Drop in the revised artwork and we'll check it against this brief, line by "
         "line. Plain matching on the file - no AI involved, no API key needed.",
@@ -1475,13 +1590,48 @@ div[data-testid="stToastContainer"] { top: auto !important; bottom: 1.25rem !imp
 div[data-testid="stAlertContainer"] { border-radius: 12px; }
 h1, h2, h3 { letter-spacing: -0.02em; }
 
-/* Keep the artwork in view while the brief scrolls past it. */
-@media (min-width: 1200px) {
-    div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:last-child {
-        position: sticky; top: 3.5rem; align-self: flex-start;
-        max-height: calc(100vh - 4.5rem); overflow-y: auto;
-    }
+/* Keep the artwork and its rail in view while the brief scrolls past.
+   Keyed to our own container (st-key-artrail), not to Streamlit's column
+   test ids: those changed between versions, and matched every inner column. */
+@media (min-width: 1100px) {
+    /* Sticky goes on the wrapper Streamlit puts round our container: the
+       container itself fills that wrapper exactly, so it has no room to stick. */
+    div:has(> .st-key-artrail) { position: sticky; top: 3.5rem; z-index: 1; }
+    .st-key-artrail { max-height: calc(100vh - 4.5rem); overflow-y: auto; overflow-x: hidden; }
 }
+/* --- Tick cards: the email's changes, two to a row ------------------------ */
+.tick {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 1.35rem; height: 1.35rem; border-radius: 50%; font-size: 0.75rem; margin-right: 0.55rem;
+}
+.tick.ok   { background: var(--lime); color: var(--lime-ink); }
+.tick.warn { background: var(--violet); color: var(--violet-ink); }
+.tick.open { border: 1px dashed #6A6A64; color: var(--muted); font-size: 0.6rem; }
+.tick-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.1rem; margin-bottom: 0.45rem; }
+.tick-title { font-weight: 500; font-size: 1rem; line-height: 1.3; }
+.tick-quote { font-size: 0.86rem; line-height: 1.45; color: #D8D8D2; margin-bottom: 0.4rem; }
+.tick-meta { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); margin-bottom: 0.3rem; }
+
+/* --- The deck: a strip of dots above one row card -------------------------- */
+.deck-strip { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.6rem 0 0.5rem; }
+.deck-dots { display: flex; flex-wrap: wrap; gap: 5px; }
+.deck-dots .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #77776F; }
+.deck-dots .dot.accepted, .deck-dots .dot.edited { background: var(--lime); border: none; }
+.deck-dots .dot.rejected { border: 1px solid var(--drop); opacity: 0.6; }
+.deck-dots .dot.here { outline: 2px solid var(--paper); outline-offset: 2px; }
+.deck-count { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+
+/* --- Side rail: small boxes under the artwork ------------------------------ */
+.rail-title { font-weight: 500; font-size: 1rem; display: flex; justify-content: space-between; align-items: baseline; }
+.rail-count { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+.rail-list { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.rail-list li {
+    display: flex; align-items: flex-start; gap: 0.1rem;
+    padding: 0.45rem 0; border-top: 1px solid var(--rule); font-size: 0.86rem; line-height: 1.35;
+}
+.rail-list li:first-child { border-top: none; }
+.rail-list li small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 0.1rem; }
+
 @media (prefers-reduced-motion: reduce) { .colour-bar .patch { transition: none; } }
 </style>
 """
@@ -1627,19 +1777,18 @@ def main() -> None:
 
     proof_slug(state)
     colour_bar(state)
-    ink_key()
 
     table_col, art_col = st.columns([3, 2], gap="medium")
     with art_col:
         st.markdown('<div class="proof-slug"><span>(pack) the artwork</span></div>', unsafe_allow_html=True)
-        show_artwork(state)
+        with st.container(key="artrail"):
+            show_artwork(state)
+            show_side_rail(state)
     with table_col:
         show_changes(state)
         show_inventory(state)
-        show_pack_checks(state.pack_checks, "the pack")
         show_questions(state)
         show_review_table(state)
-        show_protect_and_open(state)
         show_finalise(state)
         show_revision_check(state)
 
