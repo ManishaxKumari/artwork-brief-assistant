@@ -28,6 +28,7 @@ CHECK_LABELS: dict[str, str] = {
     "barcode": "Barcode check digit",
     "ingredient_percentages": "Ingredient percentages",
     "net_weight": "Net weight, ounces and servings",
+    "nutrition": "Nutrition panel arithmetic",
 }
 
 
@@ -311,6 +312,137 @@ def check_net_weight(artwork: Artwork) -> list[PackFinding]:
 
 
 # --------------------------------------------------------------------------
+# Nutrition panel arithmetic
+# --------------------------------------------------------------------------
+
+_PER_100 = re.compile(r"^per\s+100\s*(?:g|ml)$", re.IGNORECASE)
+_PER_SERVING_HEADER = re.compile(rf"^per\s+{_NUMBER}\s*g\s+serving$", re.IGNORECASE)
+_PER_PACK_HEADER = re.compile(rf"^per\s+pack\s*\(\s*{_NUMBER}\s*(kg|g)\s*\)$", re.IGNORECASE)
+_VALUE = re.compile(r"\d+(?:[.,]\d+)?")
+
+# Spans whose vertical centres are this close (PDF points) are on one row,
+# and a value belongs to a column when it starts this close to its header.
+ROW_TOLERANCE = 2.0
+COLUMN_TOLERANCE = 6.0
+
+
+def _decimals(value: str) -> int:
+    """How many decimals a printed number has: '77.8' -> 1, '8750' -> 0."""
+    value = value.replace(",", ".")
+    return len(value.split(".")[1]) if "." in value else 0
+
+
+def _centre_y(bbox: list[float]) -> float:
+    return (bbox[1] + bbox[3]) / 2
+
+
+def _cell(page: Page, column_x: float, row_y: float):
+    """The span that sits in this column on this row, if any."""
+    return next(
+        (
+            s
+            for s in page.spans
+            if abs(s.bbox[0] - column_x) <= COLUMN_TOLERANCE
+            and abs(_centre_y(s.bbox) - row_y) <= ROW_TOLERANCE
+        ),
+        None,
+    )
+
+
+def _label(page: Page, header_x: float, row_y: float) -> str:
+    """The row's name: the left-most span on the row, left of the value columns."""
+    candidates = [
+        s for s in page.spans
+        if abs(_centre_y(s.bbox) - row_y) <= ROW_TOLERANCE and s.bbox[0] < header_x - COLUMN_TOLERANCE
+    ]
+    return min(candidates, key=lambda s: s.bbox[0]).text.strip() if candidates else "a row"
+
+
+def _follows(per_100: str, printed: str, factor: float) -> tuple[bool, float]:
+    """Does `printed` equal per_100 x factor, allowing for how both were rounded?
+
+    Both figures are rounded on the pack, so the tolerance is half a unit of
+    the printed figure's last decimal, plus half a unit of the per-100 figure's
+    last decimal scaled up by the factor. Returns (follows, the exact product).
+    """
+    exact = float(per_100.replace(",", ".")) * factor
+    tolerance = 0.5 * 10 ** -_decimals(printed) + 0.5 * 10 ** -_decimals(per_100) * factor
+    return abs(float(printed.replace(",", ".")) - exact) <= tolerance + 1e-9, exact
+
+
+def check_nutrition(artwork: Artwork) -> list[PackFinding]:
+    """The per-serving and per-pack columns must follow from the per-100 g column.
+
+    Reads the table from text positions: the header row gives each column's x
+    position, and every row below it is matched to those columns. A column
+    that does not follow is reported once, with how many rows differ and one
+    worked example - never with replacement figures, which only the product
+    team can supply.
+    """
+    findings: list[PackFinding] = []
+    for page in artwork.pages:
+        per_100 = next((s for s in page.spans if _PER_100.match(s.text.strip())), None)
+        if per_100 is None:
+            continue
+        header_y = _centre_y(per_100.bbox)
+
+        # The columns to check, each with its weight in grams.
+        columns = []
+        for span in page.spans:
+            if abs(_centre_y(span.bbox) - header_y) > ROW_TOLERANCE:
+                continue
+            if m := _PER_SERVING_HEADER.match(span.text.strip()):
+                columns.append((span, _number(m.group(1))))
+            elif m := _PER_PACK_HEADER.match(span.text.strip()):
+                columns.append((span, _grams(m.group(1), m.group(2))))
+
+        # The value rows: every distinct row below the header with a per-100 value.
+        row_ys = sorted(
+            {
+                round(_centre_y(s.bbox), 1)
+                for s in page.spans
+                if abs(s.bbox[0] - per_100.bbox[0]) <= COLUMN_TOLERANCE
+                and _centre_y(s.bbox) > header_y + ROW_TOLERANCE
+                and _VALUE.search(s.text)
+            }
+        )
+
+        for header, grams in columns:
+            factor = grams / 100
+            wrong: list[str] = []
+            example = ""
+            for row_y in row_ys:
+                base, cell = _cell(page, per_100.bbox[0], row_y), _cell(page, header.bbox[0], row_y)
+                if base is None or cell is None:
+                    continue
+                for base_value, printed in zip(_VALUE.findall(base.text), _VALUE.findall(cell.text)):
+                    ok, exact = _follows(base_value, printed, factor)
+                    if not ok:
+                        name = _label(page, per_100.bbox[0], row_y)
+                        wrong.append(name)
+                        if not example:
+                            example = (
+                                f"{name}: {base_value} per 100 g x {factor:g} = {round(exact, 3):g}, "
+                                f"but {printed} is printed"
+                            )
+                        break  # one mismatch is enough to count the row
+            if wrong:
+                findings.append(
+                    PackFinding(
+                        check="nutrition",
+                        title=f'The "{header.text.strip()}" column does not follow from per 100 g',
+                        detail=(
+                            f"{len(wrong)} of {len(row_ys)} rows differ ({', '.join(wrong)}). "
+                            f"For example, {example}. The product team must confirm the figures."
+                        ),
+                        page=page.number,
+                        bbox=header.bbox,
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # Running the checks
 # --------------------------------------------------------------------------
 
@@ -319,6 +451,7 @@ CHECKS: dict[str, Callable[[Artwork], list[PackFinding]]] = {
     "barcode": check_barcodes,
     "ingredient_percentages": check_ingredient_percentages,
     "net_weight": check_net_weight,
+    "nutrition": check_nutrition,
 }
 
 

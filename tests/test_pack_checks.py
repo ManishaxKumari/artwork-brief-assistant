@@ -15,6 +15,7 @@ from src.stages.pack_checks import (
     check_barcodes,
     check_ingredient_percentages,
     check_net_weight,
+    check_nutrition,
     declared_percentage,
     split_top_level,
     gtin_check_digit,
@@ -216,6 +217,79 @@ class TestNetWeightOnTheSamples:
 
 
 # --------------------------------------------------------------------------
+# #10 Nutrition panel arithmetic
+# --------------------------------------------------------------------------
+
+# Column x positions for a hand-built nutrition table (PDF points).
+COLUMN_X = [10.0, 160.0, 240.0, 320.0]
+
+
+def nutrition_table(*rows: tuple[str, ...]) -> Artwork:
+    """One page with a table: each tuple is a row, each cell a span at its column."""
+    spans = [
+        TextSpan(text=cell, bbox=[COLUMN_X[c], 20.0 * r, COLUMN_X[c] + 60, 20.0 * r + 9], page=1)
+        for r, row in enumerate(rows)
+        for c, cell in enumerate(row)
+        if cell
+    ]
+    return Artwork(
+        path="t.pdf", file_kind="pdf",
+        pages=[Page(number=1, png_base64="", width_px=0, height_px=0, spans=spans)],
+    )
+
+
+HEADER = ("Typical values", "per 100 g", "per 50 g serving", "per pack (480 g)")
+
+
+class TestNutrition:
+    def test_the_sample_figures_follow(self):
+        art = nutrition_table(
+            HEADER,
+            ("Energy", "1823 kJ / 436 kcal", "912 kJ / 218 kcal", "8750 kJ / 2093 kcal"),
+            ("Fat", "16.2 g", "8.1 g", "77.8 g"),
+            ("Salt", "0.31 g", "0.16 g", "1.49 g"),
+        )
+        assert check_nutrition(art) == []
+
+    def test_a_relabelled_column_with_old_figures_is_reported(self):
+        art = nutrition_table(
+            ("Typical values", "per 100 g", "per 50 g serving", "per pack (600 g)"),
+            ("Energy", "1823 kJ / 436 kcal", "912 kJ / 218 kcal", "8750 kJ / 2093 kcal"),
+            ("Fat", "16.2 g", "8.1 g", "77.8 g"),
+        )
+        findings = check_nutrition(art)
+        assert [f.title for f in findings] == ['The "per pack (600 g)" column does not follow from per 100 g']
+        assert "2 of 2 rows differ (Energy, Fat)" in findings[0].detail
+        assert "1823 per 100 g x 6 = 10938, but 8750 is printed" in findings[0].detail
+        assert "The product team must confirm the figures." in findings[0].detail
+
+    def test_each_column_is_checked_on_its_own(self):
+        art = nutrition_table(HEADER, ("Fat", "16.2 g", "9.9 g", "77.8 g"))
+        findings = check_nutrition(art)
+        assert [f.title for f in findings] == ['The "per 50 g serving" column does not follow from per 100 g']
+
+    def test_rounding_on_the_pack_is_allowed(self):
+        # 1823 x 0.5 = 911.5, printed as 912; 0.31 x 4.8 = 1.488, printed 1.49.
+        art = nutrition_table(HEADER, ("Energy", "1823 kJ", "912 kJ", "8750 kJ"), ("Salt", "0.31 g", "0.16 g", "1.49 g"))
+        assert check_nutrition(art) == []
+
+    def test_the_second_number_in_a_cell_is_checked_too(self):
+        # kJ follows, kcal does not.
+        art = nutrition_table(HEADER, ("Energy", "1823 kJ / 436 kcal", "912 kJ / 218 kcal", "8750 kJ / 2500 kcal"))
+        findings = check_nutrition(art)
+        assert len(findings) == 1 and "436 per 100 g x 4.8" in findings[0].detail
+
+    def test_no_per_100_column_no_finding(self):
+        art = nutrition_table(("Typical values", "per serving", "", "per pack (480 g)"), ("Fat", "8.1 g", "", "77.8 g"))
+        assert check_nutrition(art) == []
+
+    def test_the_good_sample_revision_still_has_480_g_figures(self, revised_good):
+        findings = check_nutrition(revised_good)
+        assert len(findings) == 1
+        assert "8 of 8 rows differ" in findings[0].detail
+
+
+# --------------------------------------------------------------------------
 # The stage as a whole
 # --------------------------------------------------------------------------
 
@@ -228,7 +302,7 @@ class TestRunPackChecks:
 
     def test_the_sample_pack_adds_up(self, artwork):
         report = run_pack_checks(artwork)
-        assert report.checks_run == ["barcode", "ingredient_percentages", "net_weight"]
+        assert report.checks_run == ["barcode", "ingredient_percentages", "net_weight", "nutrition"]
         assert report.findings == []
 
     def test_findings_become_numbered_open_items(self):
