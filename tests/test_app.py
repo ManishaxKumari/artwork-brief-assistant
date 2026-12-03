@@ -95,7 +95,7 @@ class TestRenders:
         assert f"{len(state.unchanged)} protected" in markdown
 
     def test_the_colour_bar_inks_a_patch_once_a_row_is_signed_off(self, app):
-        [b for b in app.button if b.label == "Accept"][0].click().run()
+        [b for b in app.button if b.label == "Sign off"][0].click().run()
         markdown = " ".join(block.value for block in app.markdown)
         assert "patch done" in markdown
         assert "1 of" in markdown
@@ -122,13 +122,13 @@ class TestRenders:
         assert "Not signed off" in markdown
 
     def test_the_stamp_changes_when_a_row_is_signed_off(self, app):
-        [b for b in app.button if b.label == "Accept"][0].click().run()
+        [b for b in app.button if b.label == "Sign off"][0].click().run()
         markdown = " ".join(block.value for block in app.markdown)
         assert "Signed off" in markdown
 
     def test_every_row_offers_the_four_actions(self, app):
         labels = [button.label for button in app.button]
-        for action in ("Accept", "Save edits", "Reject", "Show on artwork"):
+        for action in ("Sign off", "Save edits", "Drop", "Show on artwork"):
             assert action in labels, f"missing row action: {action}"
 
 
@@ -136,7 +136,7 @@ class TestFeedback:
     """Every action must say what it did. Silence is what made the UI feel broken."""
 
     def test_accepting_a_row_shows_a_toast_and_updates_the_row(self, app):
-        accept = [b for b in app.button if b.label == "Accept"][0]
+        accept = [b for b in app.button if b.label == "Sign off"][0]
         accept.click().run()
 
         assert not app.exception
@@ -144,7 +144,7 @@ class TestFeedback:
         assert app.session_state["state"].row("R1").status == "accepted"
 
     def test_rejecting_a_row_says_it_is_excluded(self, app):
-        reject = [b for b in app.button if b.label == "Reject"][0]
+        reject = [b for b in app.button if b.label == "Drop"][0]
         reject.click().run()
 
         assert any("dropped" in t.value for t in app.toast)
@@ -223,11 +223,11 @@ class TestToastQueue:
     just before st.rerun() never reaches the browser."""
 
     def test_a_queued_toast_survives_the_rerun_that_follows(self, app):
-        [b for b in app.button if b.label == "Accept"][0].click().run()
+        [b for b in app.button if b.label == "Sign off"][0].click().run()
         assert app.toast, "the toast was lost across the rerun"
 
     def test_the_queue_is_emptied_once_shown(self, app):
-        [b for b in app.button if b.label == "Accept"][0].click().run()
+        [b for b in app.button if b.label == "Sign off"][0].click().run()
         assert not app.session_state.get("_toasts")
 
 
@@ -241,13 +241,13 @@ class TestSidebar:
 
     def test_the_docket_header_is_present(self, app):
         markdown = " ".join(block.value for block in app.markdown)
-        assert "Job bag" in markdown
-        assert "artwork + change request" in markdown
+        assert "The job" in markdown
+        assert "the pack + the email" in markdown
 
     def test_both_input_steps_are_numbered_and_labelled(self, app):
         markdown = " ".join(block.value for block in app.markdown)
-        assert "Pack artwork" in markdown
-        assert "Change request" in markdown
+        assert "The pack" in markdown
+        assert "The email" in markdown
         assert 'class="step-no"' in markdown
 
     def test_the_request_step_reports_the_loaded_email(self, app):
@@ -297,10 +297,10 @@ class TestRevisionCheck:
         return at
 
     def test_the_section_is_hidden_until_the_brief_is_finalised(self, app):
-        assert not [s for s in app.subheader if s.value.startswith("8.")]
+        assert "Check what the agency sent back" not in " ".join(m.value for m in app.markdown)
 
     def test_the_section_appears_once_finalised_with_the_button_disabled(self, finalised):
-        assert [s for s in finalised.subheader if s.value.startswith("8.")]
+        assert "Check what the agency sent back" in " ".join(m.value for m in finalised.markdown)
         assert finalised.button(key="check_revision").disabled
 
     def test_a_good_revision_is_reported_as_matching(self, finalised):

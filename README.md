@@ -343,40 +343,43 @@ When the agency's revised artwork comes back, upload it in section 8 and press
 
 ### The interface
 
-It is styled as a press proof sheet, because that is what the user is doing:
-signing off artwork changes before they go to print.
+A near-black "studio sheet": oversized grotesk type (Space Grotesk), numbered
+sections on hairline rules, and small monospace labels (JetBrains Mono). The
+first screen leads with a big two-line title and one plain paragraph about
+what the tool does; once there is a brief, the title shrinks and the work gets
+the space.
 
-The four process inks carry meaning rather than decorate. A row's ink strip
-says where the change came from — **cyan** for what the email asked for,
-**magenta** for what the assistant found on the pack that the email never
-mentioned, **yellow** for anything still unresolved. That distinction is the
-point of the tool, so it gets the loudest colour and everything else stays in
-key.
+Only two colours are loud, and each has one job:
 
-The sidebar is the job bag - the artwork, the change request and the spec for
-one job, which is how print production hands work over - with a status mark on
-each input so you can see what is loaded without reading the widgets.
+| Colour | Means |
+|---|---|
+| **Lime** | Done - signed off, and the main action on each screen |
+| **Violet** | Found on the pack - a change the email never mentioned, which is the point of the tool - and anything that needs attention |
+| Outline | Asked for in the email |
+| Dashed | Still open - not filled in yet |
+| Coral text | Dropped from the brief |
 
-Progress is drawn as a press colour-control strip: one patch per brief row,
-inked in as each is signed off and tinted by its provenance, so progress and
-where the work came from read at once.
+Every colour sits next to a word, so nothing relies on colour alone.
 
-The job bag starts in the middle of the first screen and moves to the sidebar
-once there is a brief, so the opening screen is about getting started and
-afterwards the full width belongs to the work.
+Each brief row is a card: where the change came from, its decision, the old
+and new value, and **Sign off / Save edits / Drop / Show on artwork**.
+Progress is a strip with one patch per row, filled in as each is signed off.
+The revision check opens with count tiles - done, needs attention, waiting,
+check by eye.
 
-Two further colours sit outside the ink system and say what *happened* to a
-row rather than where it came from: green for signed off, red for dropped or
-failed. Accept and Reject wear them, so does each row's proof stamp, and so do
-the messages that confirm an action.
+The words are written the way a colleague would say them ("A few questions
+first", "Leave these alone", "Check what the agency sent back"), not as
+system labels.
 
-Transcribed artwork text is set in a monospace face. That is not a flourish —
-that text is a verbatim reading of what is physically printed on the pack, and
-the typeface says *do not paraphrase this*.
+Text read off the pack is set in monospace: it is a quotation of what is
+printed, and the typeface says *do not paraphrase this*.
 
-The theme is in `.streamlit/config.toml` and is defined for both light and
-dark; the inks carry the identity either way. Delete that file for stock
-Streamlit styling.
+The job panel (the pack and the email) starts in the middle of the first
+screen and moves to the sidebar once there is a brief.
+
+The theme lives in `.streamlit/config.toml` (locked to dark); the stylesheet in
+`app.py` only does what the theme cannot - dark text on lime buttons, the
+title, tags and tiles. Delete the config file for stock Streamlit styling.
 
 ### Command line
 
