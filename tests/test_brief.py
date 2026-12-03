@@ -261,3 +261,37 @@ class TestTextRendering:
         assert "changes required" in text
         assert "do not change" in text
         assert "open items" in text
+
+
+class TestReproducibleDate:
+    """A committed sample must not embed a value that changes overnight.
+
+    The CI drift check regenerates samples/sample_output/ and fails on any
+    difference. With today's date baked into the header, that check failed
+    every midnight for no reason at all.
+    """
+
+    def test_the_date_defaults_to_today(self, state):
+        from datetime import date
+
+        assert build_brief(state).date == date.today().isoformat()
+
+    def test_the_date_can_be_pinned(self, state):
+        assert build_brief(state, brief_date="2026-12-02").date == "2026-12-02"
+
+    def test_a_pinned_date_reaches_every_export(self, state, tmp_path):
+        import json
+
+        brief = build_brief(state, brief_date="2026-12-02")
+        payload = json.loads(
+            export_json(brief, tmp_path / "b.json").read_text(encoding="utf-8")
+        )
+        assert payload["date"] == "2026-12-02"
+        assert "2026-12-02" in format_brief(brief)
+
+    def test_the_sample_generator_pins_a_date(self):
+        """Guards the fix itself: if the pin is removed, CI breaks nightly."""
+        from tools.make_sample_output import SAMPLE_DATE
+
+        assert SAMPLE_DATE
+        assert SAMPLE_DATE[:2] == "20"

@@ -85,12 +85,18 @@ def build_brief(
     version: str = "v1",
     approved_reflow: bool = False,
     include_unreviewed: bool = False,
+    brief_date: str | None = None,
 ) -> Brief:
     """Turn the reviewed state into the deliverable.
 
     Rejected rows are excluded (they survive in `state.audit`). By default
     unreviewed rows are excluded too - the UI will not let you finalise with
     any left, but a CLI run can pass `include_unreviewed=True` to see a draft.
+
+    `brief_date` pins the date in the header. A real brief wants today's, but
+    anything that has to be byte-reproducible - the committed sample output,
+    and the CI check that it has not drifted - must not embed a value that
+    changes overnight.
     """
     if include_unreviewed:
         rows = [r for r in state.rows if r.status != "rejected"]
@@ -106,7 +112,7 @@ def build_brief(
     return Brief(
         product=state.product or "Dancing Fish Granola Co. - Berry Crunch",
         pack_size=state.pack_size or _infer_pack_size(state),
-        date=date.today().isoformat(),
+        date=brief_date or date.today().isoformat(),
         version=version,
         rows=final_rows,
         do_not_change=list(state.unchanged),
