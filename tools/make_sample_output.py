@@ -30,6 +30,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = REPO_ROOT / "samples"
 OUT_DIR = SAMPLES / "sample_output"
 
+# The sample output is committed and CI checks it regenerates byte-identically.
+# A real brief carries today's date, but this one must not: otherwise the
+# committed files "drift" every midnight and the check fails for no reason.
+SAMPLE_DATE = "2026-12-02"
+
 _STAGE_MODULES = (llm, email_changes, artwork_inventory, impact, conflicts)
 
 
@@ -82,7 +87,7 @@ def main() -> int:
     for row in state.rows:
         state.accept_row(row.id, actor="sample-generator")
 
-    brief = build_brief(state)
+    brief = build_brief(state, brief_date=SAMPLE_DATE)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     export_csv(brief, OUT_DIR / "revision_brief.csv")
