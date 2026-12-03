@@ -13,9 +13,11 @@ calls the Anthropic SDK except `src/llm.py::forced_tool_call`.
 | 5 Q&A | `src/stages/qa.py` | `apply_answer(state, question_id, answer) -> AnswerResult` | `report_answer_effect` |
 | 6 Brief | `src/brief.py` | `build_brief(state) -> Brief` | — |
 | 7 Review | `app.py` | Streamlit over `SessionState` | — |
+| 8 Revision check | `src/stages/verify_revision.py` | `check_revision(brief, original, revised) -> RevisionCheckReport` | — (no model call) |
 
 `src/pipeline.py::analyse` runs stages 0–4 and returns a `SessionState`. Stages
-5 and 7 are interactive.
+5 and 7 are interactive. Stage 8 runs later, once the agency sends back a
+revised artwork; `src/revision.py` is its command line and formatting.
 
 ## What runs after each model call
 
@@ -58,6 +60,27 @@ question already covers that row), `merge_questions`, `drop_barcode_questions`.
 **Stage 5** — `apply_answer` sets the row's source to `User answer: Qn`. If the
 model reports `contradicts_email`, nothing is written: the question reopens as a
 conflict with "Follow the email" / "Follow my answer" options.
+
+**Stage 8** — no model call: plain text matching on the PDF text layer, through
+`find_text`, which ignores only typography and line breaks, respects word
+boundaries ("480 g" never matches inside "1480 g"), and returns the page and
+box of every hit. Rules, in order, for each brief row:
+
+1. no value yet (`to be supplied`) → `waiting`
+2. the revision has no text layer → `check_by_eye`
+3. the current value is not printed as text on the *original* (a picture, or
+   text read differently) → `check_by_eye`
+4. removal (`Remove`, or the empty-barcode instruction): old value still
+   printed → `missed`, else `done`
+5. replacement: new value printed and old gone → `done`; both → `partly_done`;
+   only old → `missed`; neither → `not_found`
+
+The old value is matched strictly; the lenient grounding match would call a
+long ingredients list "still printed" after a one-word change. The new value may
+match loosely only when it is 5+ words, and is then flagged `approximate`. A
+new value already printed on the original does not count. Each "Do not change"
+item must be printed at least as many times as on the original (`unchanged`),
+otherwise `changed`.
 
 ## Determinism
 
