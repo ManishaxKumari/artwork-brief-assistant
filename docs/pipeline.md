@@ -89,6 +89,24 @@ new value already printed on the original does not count. Each "Do not change"
 item must be printed at least as many times as on the original (`unchanged`),
 otherwise `changed`.
 
+Around those rules, `check_revision` also:
+
+- **checks position**: a replacement counts in place only when a new-value hit
+  touches (within 6 pt) a spot where the old value was on the original. Old
+  value still there and new value only elsewhere -> `missed`; old value gone
+  and new value elsewhere -> `done` with `moved=True`.
+- **finds changes nobody asked for** (`find_unrequested_changes`): a
+  word-level `difflib` comparison per page; a run of added or removed words is
+  reported unless a row's old/new value or a protected item explains it, as
+  consecutive whole words.
+- **compares pictures** (`src/stages/picture_diff.py::compare_page`): grey
+  renders diffed, every text box of both versions blanked, changed pixels
+  grouped on a 12 px grid. Used only to rule out: no picture change on a
+  picture row's page -> `missed`; none on the pack for a protected picture ->
+  `unchanged`; otherwise `check_by_eye` pointing at the areas.
+- **compares rounds** (`compare_rounds`): every attention item gets a stable
+  key, and two reports give fixed / still open / new.
+
 ## Determinism
 
 `TEMPERATURE=0`, plus a fixed sort (page → panel → region → y position →

@@ -94,6 +94,26 @@ text is still printed. The same hallucination rule applies: it never says
 "Done" without text to prove it, and a flat image gets "Check by eye", never a
 guess.
 
+It also looks beyond the brief's own rows:
+
+- **Where, not just what.** A new value only counts where the old one was
+  printed. A "600 g" that turns up inside "per pack (600 g)" does not make the
+  front net-weight row done; a value moved to another place is done but
+  flagged "check the position".
+- **Changes nobody asked for.** The two texts are compared word by word
+  (re-wrapped lines are not a change), and every word added or removed that no
+  brief row or Do-not-change item explains is listed with its context:
+  `... and use within [6] weeks ...`.
+- **Pictures.** The two renders are compared pixel by pixel outside the text.
+  That says where something changed, not what, so it is only used to rule
+  things out: a picture the brief asked to remove on a page where no picture
+  changed is "Missed"; a protected picture on a pack where nothing outside the
+  text changed is "Unchanged".
+- **Rounds.** Check round 2 against round 1: what was fixed, what is still
+  open, what is new. On the samples, mistakes then good gives 4 fixed, 1 still
+  open and 1 new - correcting the header to 600 g exposed per-pack nutrition
+  figures that were never recalculated.
+
 Try it on the two generated revisions of the sample pack:
 `example_artwork_v2_good.pdf` (everything done) and
 `example_artwork_v2_mistakes.pdf` (the honey claim left in, the per-pack
@@ -358,7 +378,10 @@ python -m src.checks    samples/example_artwork.pdf                     # pack c
 
 # Check a revised artwork against a finished brief - no API key needed.
 # Exit code 1 when anything needs attention, 0 when it matches the brief.
-python -m src.revision samples/sample_output/revision_brief.json     samples/example_artwork.pdf samples/example_artwork_v2_mistakes.pdf [--csv check.csv]
+python -m src.revision samples/sample_output/revision_brief.json samples/example_artwork.pdf samples/example_artwork_v2_mistakes.pdf [--csv check.csv]
+
+# Several revisions, oldest first, are compared as rounds.
+python -m src.revision samples/sample_output/revision_brief.json samples/example_artwork.pdf samples/example_artwork_v2_mistakes.pdf samples/example_artwork_v2_good.pdf
 ```
 
 ### Tests
@@ -367,7 +390,7 @@ python -m src.revision samples/sample_output/revision_brief.json     samples/exa
 python -m pytest
 ```
 
-419 tests, and **they all run with no API key and no network**: every stage
+447 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -428,11 +451,13 @@ the real pack.
 - **Ingredient order is never recalculated.** Ingredients are declared in
   descending order by weight and the assistant has no recipe data, so it always
   asks rather than re-ordering the declaration.
-- **The revision check reads text, not layout.** It proves *what* is printed,
-  not *where*: text moved to another panel still counts as done, and a new value
-  that also appears elsewhere can turn "Missed" into "Partly done" (still
-  flagged, with the leftover's location). Pictures and logos are left to the
-  eye, and added punctuation alone ("BERRY CRUNCH!") is not reported.
+- **The revision check sees position, not layout.** A new value must be
+  printed where the old one was, but the check cannot tell whether it fits or
+  looks right. The picture comparison says where pixels changed, not what
+  changed, so a changed picture is still for the eye. Changes nobody asked for
+  are found by reading order, so a panel the agency reflowed into a different
+  order can show up as removed and added text. Added punctuation alone
+  ("BERRY CRUNCH!") is not reported.
 - **No dieline.** A separate dieline or technical drawing is not read.
 - **The inventory is as good as the model's reading.** The two-pass search plus
   the grounding check catch a lot, but on a dense back panel an element can still
@@ -476,13 +501,14 @@ src/
     qa.py                       Phase 6
     verify_revision.py          Stage 8 - revised artwork vs brief (no model call)
     pack_checks.py              Pack checks - does the printed pack add up (no model call)
+    picture_diff.py             Pixel comparison of two renders, outside the text
   knowledge/
     dependencies.md             The packaging dependency checklist (data, not code)
     allergens.md                Allergen words for the emphasis check (data, not code)
 tools/
   make_example_artwork.py       Generates the stand-in pack and two agency revisions
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          419 tests, all runnable without an API key
+tests/                          447 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
