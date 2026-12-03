@@ -40,6 +40,41 @@ pack**, and refuses to invent the values it cannot derive.
 
 ---
 
+## Beyond the brief: checking the agency's revision
+
+The brief is not the end of the job. The agency sends the revised artwork
+back, and someone has to check it against the brief by eye. The assistant
+does that check too.
+
+Upload the revision (section 8 of the UI, or `python -m src.revision` on the
+command line) and every brief row and every "Do not change" item gets a
+verdict with its evidence:
+
+| Verdict | Meaning |
+|---|---|
+| **Done** | The new value is printed and the old one is gone |
+| **Missed** | The old value is still printed and the change was not made |
+| **Partly done** | The new value is printed, but the old one is still printed too |
+| **Changed without being asked** | A "Do not change" item is no longer printed as before |
+| **Not found** | Neither value is printed word for word: reworded, so check by eye |
+| **Check by eye** | Text cannot judge it: a picture, or a revision with no text layer |
+| **Waiting on a value** | The brief had no value yet ("to be supplied"), so there is nothing to check |
+
+There is **no model call** in this check: it is plain text matching on the
+PDF's text layer, so it is free, gives the same answer every time, and runs
+without an API key. Every "Missed" row points at the page and box where the old
+text is still printed. The same hallucination rule applies: it never says
+"Done" without text to prove it, and a flat image gets "Check by eye", never a
+guess.
+
+Try it on the two generated revisions of the sample pack:
+`example_artwork_v2_good.pdf` (everything done) and
+`example_artwork_v2_mistakes.pdf` (the honey claim left in, the per-pack
+nutrition header still 480 g, and "HIGH IN FIBRE" changed although the brief
+says not to). The check finds exactly those three.
+
+---
+
 ## My interpretation of the problem
 
 **"Three changes" versus what the email contains.** The problem statement says the
@@ -105,6 +140,10 @@ email text + artwork file (PDF / PNG / JPG)
           |
           v
  [7 Review UI]          accept / edit / reject every row, then finalise and export
+          |
+          v   (later, when the agency sends the revised artwork back)
+ [8 Revision check]     no model call: text matching proves each row done or
+                        missed, and every protected item unchanged
 ```
 
 Each stage is a pure function over Pydantic models. See `docs/pipeline.md` for
@@ -252,6 +291,8 @@ streamlit run app.py
 
 Upload the artwork, paste the email (the sample loads by default), press
 **Analyse**, answer the questions, review each row, then **Finalise and export**.
+When the agency's revised artwork comes back, upload it in section 8 and press
+**Check the revision**.
 
 ### The interface
 
@@ -295,6 +336,10 @@ Streamlit styling.
 ```bash
 python -m src.ingest    samples/example_artwork.pdf samples/email.txt   # no API key needed
 python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs the API key
+
+# Check a revised artwork against a finished brief - no API key needed.
+# Exit code 1 when anything needs attention, 0 when it matches the brief.
+python -m src.revision samples/sample_output/revision_brief.json     samples/example_artwork.pdf samples/example_artwork_v2_mistakes.pdf [--csv check.csv]
 ```
 
 ### Tests
@@ -324,6 +369,8 @@ actually produces.
 |---|---|
 | `samples/email.txt` | The Berry Crunch email, with the straight/curly quote mix the real one has |
 | `samples/example_artwork.pdf` | A generated stand-in 480 g pack (see the note below) |
+| `samples/example_artwork_v2_good.pdf` | A generated agency revision with every brief row done |
+| `samples/example_artwork_v2_mistakes.pdf` | A generated agency revision with three planted mistakes |
 | `samples/recorded_responses.json` | Recorded model replies, used by the tests and the sample generator |
 | `samples/sample_output/` | The finished brief: CSV, JSON, DOCX, PDF, plain text, plus `checks.json` |
 
@@ -362,8 +409,12 @@ the real pack.
 - **Ingredient order is never recalculated.** Ingredients are declared in
   descending order by weight and the assistant has no recipe data, so it always
   asks rather than re-ordering the declaration.
-- **One artwork file at a time.** No comparison across artwork versions, and no
-  reading of a separate dieline or technical drawing.
+- **The revision check reads text, not layout.** It proves *what* is printed,
+  not *where*: text moved to another panel still counts as done, and a new value
+  that also appears elsewhere can turn "Missed" into "Partly done" (still
+  flagged, with the leftover's location). Pictures and logos are left to the
+  eye, and added punctuation alone ("BERRY CRUNCH!") is not reported.
+- **No dieline.** A separate dieline or technical drawing is not read.
 - **The inventory is as good as the model's reading.** The two-pass search plus
   the grounding check catch a lot, but on a dense back panel an element can still
   be missed. The protect list makes misses visible: an element that appears in
@@ -396,18 +447,20 @@ src/
   pipeline.py                   Orchestration for stages 0-4
   state.py                      Session state, review actions, audit log
   brief.py                      Phase 7 - brief builder and CSV/JSON/DOCX/PDF export
+  revision.py                   Revision check: command line and report formatting
   stages/
     email_changes.py            Phase 2
     artwork_inventory.py        Phase 3
     impact.py                   Phase 4
     conflicts.py                Phase 5
     qa.py                       Phase 6
+    verify_revision.py          Stage 8 - revised artwork vs brief (no model call)
   knowledge/
     dependencies.md             The packaging dependency checklist (data, not code)
 tools/
-  make_example_artwork.py       Generates the stand-in pack artwork
+  make_example_artwork.py       Generates the stand-in pack and two agency revisions
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          323 tests, all runnable without an API key
+tests/                          357 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key

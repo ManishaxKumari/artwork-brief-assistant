@@ -306,6 +306,81 @@ class Brief(BaseModel):
 
 
 # --------------------------------------------------------------------------
+# Stage 8 - checking the agency's revised artwork against the brief
+# --------------------------------------------------------------------------
+
+
+class TextHit(BaseModel):
+    """One place a piece of text was found in an artwork's live text layer."""
+
+    page: int
+    bbox: list[float] = Field(..., description="[x0, y0, x1, y1] in PDF points, origin top-left")
+
+
+RowVerdict = Literal[
+    "done",          # new value printed, old value gone
+    "missed",        # old value still printed, change not made
+    "partly_done",   # new value printed, but the old value is still printed too
+    "not_found",     # neither old nor new value printed - check by eye
+    "waiting",       # the brief has no value yet ('to be supplied'), nothing to check
+    "check_by_eye",  # text matching cannot judge this row (picture, or no text layer)
+]
+
+ProtectVerdict = Literal["unchanged", "changed", "check_by_eye"]
+
+
+class RowCheck(BaseModel):
+    """The verdict for one brief row against the revised artwork."""
+
+    row_id: str
+    element: str
+    current_value: str = Field(..., description="The value on the original artwork")
+    new_value: str = Field(..., description="What the brief asked for")
+    verdict: RowVerdict
+    evidence: str = Field(..., description="One plain sentence saying why")
+    old_value_hits: list[TextHit] = Field(
+        default_factory=list, description="Where the old value is still printed in the revision"
+    )
+    new_value_hits: list[TextHit] = Field(
+        default_factory=list, description="Where the new value is printed in the revision"
+    )
+    approximate: bool = Field(
+        False, description="True when the new value only matched loosely, not word for word"
+    )
+
+
+class ProtectCheck(BaseModel):
+    """The verdict for one 'Do not change' item against the revised artwork."""
+
+    element: str
+    current_value: str
+    verdict: ProtectVerdict
+    evidence: str
+    element_id: str = ""
+
+
+class RevisionCheckReport(BaseModel):
+    """Everything the revision check found. Built without any model call."""
+
+    revised_path: str = ""
+    revised_has_live_text: bool = True
+    rows: list[RowCheck] = Field(default_factory=list)
+    protected: list[ProtectCheck] = Field(default_factory=list)
+
+    def counts(self) -> dict[str, int]:
+        """How many rows and protected items got each verdict, for the summary line."""
+        out: dict[str, int] = {}
+        for check in [*self.rows, *self.protected]:
+            out[check.verdict] = out.get(check.verdict, 0) + 1
+        return out
+
+    def problems(self) -> list[RowCheck | ProtectCheck]:
+        """Everything the user must look at: misses, partial changes, unwanted changes."""
+        bad = {"missed", "partly_done", "changed"}
+        return [c for c in [*self.rows, *self.protected] if c.verdict in bad]
+
+
+# --------------------------------------------------------------------------
 # Audit trail
 # --------------------------------------------------------------------------
 

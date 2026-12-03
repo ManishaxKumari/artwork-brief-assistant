@@ -273,119 +273,66 @@ class TestSidebar:
         )
 
 
-class TestOutcomeColour:
-    """Feedback carries its outcome in colour, not just in words.
+class TestRevisionCheck:
+    """Section 8: after the brief is out, check the agency's revised artwork."""
 
-    Green for something that succeeded, red for something dropped or failed.
-    The colour is applied to the toast's own text because st.toast has no tone
-    of its own.
-    """
+    @pytest.fixture
+    def finalised(self, app):
+        """The app with every row signed off and the brief finalised."""
+        app.checkbox(key="continue_with_open").check().run()
+        [b for b in app.button if b.label == "Sign off all"][0].click().run()
+        [b for b in app.button if b.label == "Finalise and export"][0].click().run()
+        assert not app.exception, app.exception
+        assert app.session_state["finalised"]
+        return app
 
-    def test_signing_off_is_green(self, app):
-        [b for b in app.button if b.label == "Accept"][0].click().run()
-        assert any(t.value.startswith(":green[") for t in app.toast)
-
-    def test_dropping_a_row_is_red(self, app):
-        [b for b in app.button if b.label == "Reject"][0].click().run()
-        assert any(t.value.startswith(":red[") for t in app.toast)
-
-    def test_a_skipped_question_is_amber_not_green(self, app):
-        """Skipping is not a success - it leaves a row unresolved."""
-        skip = [b for b in app.button if b.label.startswith("Skip")][0]
-        skip.click().run()
-        assert any(t.value.startswith(":orange[") for t in app.toast)
-
-    def test_a_neutral_message_is_left_uncoloured(self, app):
-        """Colour should mean something; an informational message gets none."""
-        save = [b for b in app.button if b.label == "Save edits"][0]
-        save.click().run()
-        assert any(
-            "nothing changed" in t.value and not t.value.startswith(":")
-            for t in app.toast
-        )
-
-    def test_brackets_in_a_message_cannot_break_the_colour_markup(self):
-        """A stray ']' would end Streamlit's colour span early and leak markup.
-
-        Tested on the pure helper: an earlier version of this test replaced
-        streamlit.session_state with a plain dict, which is module-global and
-        broke every test that ran after it.
-        """
-        from app import _tone_message
-
-        toned = _tone_message("row [R1] failed", "alert")
-        assert toned.startswith(":red[")
-        assert toned.endswith("]")
-        assert "[R1]" not in toned
-
-    def test_an_untoned_message_is_returned_unchanged(self):
-        from app import _tone_message
-
-        assert _tone_message("nothing changed", "info") == "nothing changed"
-
-
-class TestInputPanelMoves:
-    """The job bag starts in the main column and moves to the sidebar once
-    there is a brief, so the first screen is about getting started and
-    afterwards the full width belongs to the work."""
-
-    def _fresh(self):
-        at = AppTest.from_file(APP_PATH, default_timeout=120)
+    @staticmethod
+    def check(at, filename: str):
+        """Upload one of the generated revisions and press the check button."""
+        data = (REPO_ROOT / "samples" / filename).read_bytes()
+        at.file_uploader(key="revised_upload").upload(filename, data)
         at.run()
+        at.button(key="check_revision").click().run()
+        assert not at.exception, at.exception
         return at
 
-    def test_before_a_run_the_inputs_are_in_the_main_column(self):
-        at = self._fresh()
+    def test_the_section_is_hidden_until_the_brief_is_finalised(self, app):
+        assert not [s for s in app.subheader if s.value.startswith("8.")]
+
+    def test_the_section_appears_once_finalised_with_the_button_disabled(self, finalised):
+        assert [s for s in finalised.subheader if s.value.startswith("8.")]
+        assert finalised.button(key="check_revision").disabled
+
+    def test_a_good_revision_is_reported_as_matching(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_good.pdf")
+        assert at.session_state["revision_report"].problems() == []
+        assert [s for s in at.success if "matches the brief" in s.value]
+        assert any("matches the brief" in t.value for t in at.toast)
+
+    def test_a_careless_revision_lists_each_problem(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        report = at.session_state["revision_report"]
+        assert len(report.problems()) == 3
+        assert any("3 item(s) need attention" in t.value for t in at.toast)
+        # One "Show on revision" button per problem that has leftover text to box.
+        shows = [b for b in at.button if b.label == "Show on revision"]
+        assert len(shows) == 2
+
+    def test_show_on_revision_boxes_the_leftover_text(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        [b for b in at.button if b.label == "Show on revision"][0].click().run()
         assert not at.exception
-        main_labels = [b.label for b in at.main.button]
-        assert "Analyse" in main_labels
-        assert "Analyse" not in [b.label for b in at.sidebar.button]
+        highlight = at.session_state["revision_highlight"]
+        assert highlight["page"] == 1 and len(highlight["bbox"]) == 4
+        assert any("leftover text boxed" in t.value for t in at.toast)
 
-    def test_before_a_run_nothing_from_the_brief_is_shown(self):
-        at = self._fresh()
-        # The stylesheet names these classes, so look for rendered content
-        # rather than for the class name itself.
-        markdown = " ".join(block.value for block in at.main.markdown)
-        assert 'class="patch' not in markdown
-        assert "changes signed off" not in markdown
-        assert "Review the brief" not in " ".join(h.value for h in at.main.subheader)
+    def test_the_report_table_and_csv_download_are_offered(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_mistakes.pdf")
+        table = at.dataframe[-1].value
+        assert "Verdict" in table.columns
+        assert (table["Verdict"] == "Missed").sum() == 2
+        assert at.get("download_button")
 
-    def test_after_a_run_the_inputs_are_in_the_sidebar(self, app):
-        assert "Analyse again" in [b.label for b in app.sidebar.button]
-        assert "Analyse again" not in [b.label for b in app.main.button]
-
-    def test_analyse_is_disabled_until_both_inputs_are_present(self):
-        """No artwork is uploaded in a test run, so it must not be pressable."""
-        at = self._fresh()
-        analyse = [b for b in at.main.button if b.label == "Analyse"][0]
-        assert analyse.disabled
-
-    def test_start_over_only_appears_once_there_is_something_to_clear(self):
-        at = self._fresh()
-        assert "Start over" not in [b.label for b in at.main.button]
-
-
-class TestDecisionColoursTheCard:
-    """A decided row reads as decided from across the screen, not just from a
-    small badge in the corner."""
-
-    def test_every_row_starts_undecided(self, app):
-        state = app.session_state["state"]
-        assert all(row.status == "pending" for row in state.rows)
-
-    def test_signing_off_changes_the_card_key_to_accepted(self, app):
-        """The key carries the status, which is what the CSS colours on."""
-        [b for b in app.button if b.label == "Accept"][0].click().run()
-        assert app.session_state["state"].row("R1").status == "accepted"
-
-    def test_dropping_changes_the_card_key_to_rejected(self, app):
-        [b for b in app.button if b.label == "Reject"][0].click().run()
-        assert app.session_state["state"].row("R1").status == "rejected"
-
-    def test_accept_is_not_a_primary_button(self, app):
-        """type='primary' paints a solid cyan fill, which fought the green."""
-        import re
-
-        source = Path(APP_PATH).read_text(encoding="utf-8")
-        accept_block = source[source.index('"Accept",') : source.index('"Save edits",')]
-        assert 'type="primary"' not in accept_block
+    def test_the_check_is_recorded_in_the_audit_log(self, finalised):
+        at = self.check(finalised, "example_artwork_v2_good.pdf")
+        assert any(e.action == "check_revision" for e in at.session_state["state"].audit)

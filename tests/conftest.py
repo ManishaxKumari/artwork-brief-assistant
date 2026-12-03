@@ -74,10 +74,44 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
     return fake
 
 
+# Every variable .env may set. The tests must see the defaults, exactly as CI
+# does, whatever the developer has in their own .env.
+_ENV_VARS = [
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "LLM_PROVIDER",
+    "MODEL_ID",
+    "TEMPERATURE",
+    "MAX_PAGES",
+    "MAX_IMAGE_PX",
+    "RENDER_DPI",
+    "ENABLE_CACHE",
+    "CACHE_DIR",
+]
+
+# Modules that did `from src.config import SETTINGS` and so hold their own copy.
+_SETTINGS_MODULES = ["src.config", "src.llm", "src.ingest", "src.brief"]
+
+
 @pytest.fixture(autouse=True)
 def no_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prove the suite never needs a key: remove it even if the dev has one."""
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    """Prove the suite never needs a key, and ignore the developer's .env.
+
+    src.config loads .env and builds SETTINGS once, at import time. So a local
+    LLM_PROVIDER=gemini would leak into every test and break the ones that
+    assume the default (anthropic) provider. We clear the variables and then
+    rebuild SETTINGS from the clean environment in every module that holds it.
+    Tests that need a provider or a key still set it with monkeypatch.
+    """
+    import importlib
+
+    from src.config import Settings
+
+    for name in _ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    clean = Settings.load()
+    for module in _SETTINGS_MODULES:
+        monkeypatch.setattr(importlib.import_module(module), "SETTINGS", clean)
 
 
 @pytest.fixture(scope="session")
@@ -94,6 +128,28 @@ def example_artwork_path() -> Path:
 @pytest.fixture(scope="session")
 def artwork(example_artwork_path: Path):
     return load_artwork(example_artwork_path)
+
+
+def _revised_artwork(name: str):
+    """One of the generated agency revisions, built on demand if it is missing."""
+    path = SAMPLES / f"example_artwork_v2_{name}.pdf"
+    if not path.exists():
+        from tools.make_example_artwork import build_revisions
+
+        build_revisions()
+    return load_artwork(path)
+
+
+@pytest.fixture(scope="session")
+def revised_good():
+    """The agency's revision with every checkable brief row done correctly."""
+    return _revised_artwork("good")
+
+
+@pytest.fixture(scope="session")
+def revised_mistakes():
+    """The agency's revision with three planted mistakes."""
+    return _revised_artwork("mistakes")
 
 
 @pytest.fixture(scope="session")

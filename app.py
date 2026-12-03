@@ -10,6 +10,8 @@ Flow:
      "verified on artwork" badge
   5. see the Do-not-change list and the Open items
   6. Finalise - disabled until every row has been reviewed - then download
+  7. Later: upload the agency's revised artwork and check it against the
+     brief (section 8) - every row done or missed, nothing protected changed
 
 Nothing is final until the user has acted on every row. Rejected rows are
 excluded from the brief but kept in the audit log.
@@ -44,8 +46,11 @@ from src.ingest import load_artwork_bytes
 from src.llm import LLMError
 from src.models import ImpactResult
 from src.pipeline import analyse
+from src.revision import VERDICT_LABELS, summary_line
+from src.revision import to_dataframe as to_revision_dataframe
 from src.stages.impact import coverage_report
 from src.stages.qa import apply_answer, defer_question, skip_question
+from src.stages.verify_revision import check_revision
 
 st.set_page_config(page_title="Artwork Revision Brief Assistant", layout="wide")
 
@@ -114,10 +119,22 @@ def init_state() -> None:
     st.session_state.setdefault("approved_reflow", False)
     st.session_state.setdefault("selected_row", None)
     st.session_state.setdefault("continue_with_open", False)
+    # Section 8: the agency's revision and the result of checking it.
+    for key in REVISION_KEYS:
+        st.session_state.setdefault(key, None)
+
+
+REVISION_KEYS = (
+    "revision_report",
+    "revised_artwork",
+    "revision_name",
+    "revision_highlight",
+    "revision_error",
+)
 
 
 def reset() -> None:
-    for key in ("state", "error", "finalised", "selected_row", "continue_with_open"):
+    for key in ("state", "error", "finalised", "selected_row", "continue_with_open", *REVISION_KEYS):
         st.session_state[key] = None if key != "continue_with_open" else False
     st.session_state["artwork_page"] = 1
     st.session_state["_toasts"] = []
@@ -927,6 +944,163 @@ def show_finalise(state) -> None:
 
 
 # --------------------------------------------------------------------------
+# 8. Check the agency's revision
+# --------------------------------------------------------------------------
+#
+# Once the brief is out, the agency sends back a revised artwork. This section
+# checks it against the brief with plain text matching (no model call, no API
+# key): every row done or missed, every "Do not change" item left alone.
+
+# Verdicts that need the user's attention, and the ink that marks them.
+ATTENTION_MARK = {"missed": "pending", "partly_done": "pending", "changed": "implied"}
+
+
+def run_revision_check(state, data: bytes, name: str) -> None:
+    """Read the revised artwork, check it against the finalised brief, remember the result."""
+    try:
+        revised = load_artwork_bytes(data, name)
+    except Exception as exc:  # noqa: BLE001 - a bad upload gets a message, not a trace
+        st.session_state["revision_error"] = f"Could not read {name}: {exc}"
+        return
+
+    brief = build_brief(state, approved_reflow=st.session_state["approved_reflow"])
+    report = check_revision(brief, state.artwork, revised)
+    st.session_state["revision_report"] = report
+    st.session_state["revised_artwork"] = revised
+    st.session_state["revision_name"] = name
+    st.session_state["revision_highlight"] = None
+    st.session_state["revision_error"] = None
+    state.log("user", "check_revision", detail=f"{name}: {summary_line(report)}")
+
+    problems = len(report.problems())
+    if problems:
+        queue_toast(f"Revision checked - {problems} item(s) need attention", ":material/warning:")
+    else:
+        queue_toast("Revision checked - it matches the brief", ":material/task_alt:")
+
+
+def show_revised_page(revised, highlight: dict | None) -> None:
+    """The revised artwork, with the selected leftover text boxed in red."""
+    page_number = highlight["page"] if highlight else revised.pages[0].number
+    page = next((p for p in revised.pages if p.number == page_number), revised.pages[0])
+    image_bytes = _decode_page(page.png_base64)
+    if highlight and page.width_pt and page.height_pt:
+        image_bytes = _highlight_cached(
+            image_bytes, page.width_pt, page.height_pt, tuple(highlight["bbox"])
+        )
+        alt = f"Revised artwork, page {page.number}, with {highlight['label']} boxed in red"
+    else:
+        alt = f"Revised artwork, page {page.number}"
+    st.image(image_bytes, width="stretch", alt=alt)
+
+
+def show_revision_check(state) -> None:
+    """Section 8: upload the agency's revision and check it against the brief."""
+    if not st.session_state.get("finalised"):
+        return
+
+    st.subheader("8. Check the agency's revision")
+    st.caption(
+        "When the agency sends the revised artwork back, check it against this brief. "
+        "Plain text matching on the file's text layer - no model call, no API key."
+    )
+
+    upload = st.file_uploader(
+        "Revised artwork from the agency",
+        type=["pdf", "png", "jpg", "jpeg"],
+        key="revised_upload",
+    )
+    if st.button(
+        "Check the revision",
+        type="primary",
+        icon=":material/fact_check:",
+        disabled=upload is None,
+        key="check_revision",
+    ):
+        run_revision_check(state, upload.getvalue(), upload.name)
+        st.rerun()
+
+    if st.session_state.get("revision_error"):
+        st.error(st.session_state["revision_error"])
+
+    report = st.session_state.get("revision_report")
+    if report is None:
+        return
+
+    st.markdown(f"**Checked:** {st.session_state.get('revision_name', '')}")
+    st.caption(summary_line(report))
+    if not report.revised_has_live_text:
+        st.warning(
+            "This file has no live text layer (a flat image), so nothing could be "
+            "matched as text. Every item needs checking by eye.",
+            title="Flat image",
+        )
+
+    problems = report.problems()
+    if problems:
+        st.warning(
+            "These do not match the brief. Send them back to the agency.",
+            title=f"{len(problems)} item(s) need attention",
+        )
+        for index, check in enumerate(problems):
+            label = getattr(check, "row_id", "") or "Do not change"
+            with st.container(border=True):
+                mark = ATTENTION_MARK.get(check.verdict, "quiet")
+                st.markdown(
+                    f'<div class="ink-strip {"open" if mark == "pending" else "implied"}"></div>'
+                    f'<span class="mark {mark}">{html.escape(VERDICT_LABELS[check.verdict])}</span>'
+                    f'<span class="row-head"><span class="row-ref">{html.escape(label)}</span>'
+                    f"{html.escape(check.element)}</span>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    f'<div class="evidence">{html.escape(check.evidence)}</div>',
+                    unsafe_allow_html=True,
+                )
+                leftovers = getattr(check, "old_value_hits", [])
+                if leftovers and st.button(
+                    "Show on revision",
+                    icon=":material/my_location:",
+                    key=f"revision_show_{index}",
+                ):
+                    hit = leftovers[0]
+                    st.session_state["revision_highlight"] = {
+                        "page": hit.page,
+                        "bbox": hit.bbox,
+                        "label": f"{label} {check.element}",
+                    }
+                    queue_toast(
+                        f"{label}: leftover text boxed on page {hit.page} of the revision",
+                        ":material/my_location:",
+                    )
+                    st.rerun()
+    else:
+        st.success(
+            "Every item that can be checked as text matches the brief.",
+            title="The revision matches the brief",
+        )
+
+    st.dataframe(
+        to_revision_dataframe(report),
+        hide_index=True,
+        alt="Every brief row and protected item with its verdict against the revised artwork",
+    )
+    st.download_button(
+        "Download the check (CSV)",
+        data=to_revision_dataframe(report).to_csv(index=False),
+        file_name="revision_check.csv",
+        mime="text/csv",
+        icon=":material/download:",
+        key="download_revision_check",
+    )
+
+    revised = st.session_state.get("revised_artwork")
+    if revised is not None:
+        with st.expander("Revised artwork", expanded=bool(st.session_state.get("revision_highlight"))):
+            show_revised_page(revised, st.session_state.get("revision_highlight"))
+
+
+# --------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------
 
@@ -1347,6 +1521,7 @@ def main() -> None:
         show_review_table(state)
         show_protect_and_open(state)
         show_finalise(state)
+        show_revision_check(state)
 
 
 def _run_analysis(artwork_bytes: bytes, name: str, email_text: str, change_count: int) -> None:

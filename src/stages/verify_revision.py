@@ -1,0 +1,311 @@
+"""Stage 8 - check the agency's revised artwork against the finished brief.
+
+The agency sends back a revised artwork file. This stage answers, for every
+brief row and every "Do not change" item: was it done, missed, or changed when
+it should not have been?
+
+There is deliberately NO model call here. Every verdict comes from plain text
+matching on the PDF's live text layer, so it is free, deterministic, runs with
+no API key, and every verdict can be explained by pointing at the text.
+
+Two matching rules, and why they differ:
+
+* "Is the OLD value still printed?" uses a STRICT match (the whole value,
+  ignoring only typography and line breaks). The lenient grounding match
+  counts a value as present when 85% of its words are there, which would call
+  a long ingredients list "still printed" after a one-word change.
+* "Is the NEW value printed?" tries strict first, then - for long copy only
+  (5+ words) - falls back to the lenient match, and says so
+  (`approximate=True`) when it does. Short values must match word for word.
+
+The original artwork is needed too: a row whose current value was never
+printed as text on the original (a picture, or text the model read
+differently) cannot be judged by text, so it gets "check_by_eye" instead of a
+guess.
+"""
+
+from __future__ import annotations
+
+from src.models import (
+    Artwork,
+    Brief,
+    BriefRow,
+    Page,
+    ProtectCheck,
+    ProtectedElement,
+    RevisionCheckReport,
+    RowCheck,
+    TextHit,
+    TextSpan,
+)
+from src.normalise import normalise, value_is_grounded
+
+NO_TEXT_LAYER = (
+    "The revised artwork has no live text layer (a flat image), so nothing can "
+    "be matched as text. Check this by eye."
+)
+NOT_TEXT_ON_ORIGINAL = (
+    "The current value is not printed as text on the original artwork (a "
+    "picture, or text read differently), so text matching cannot tell whether "
+    "it changed. Check this by eye."
+)
+
+
+# --------------------------------------------------------------------------
+# Finding text, with its position
+# --------------------------------------------------------------------------
+
+
+def _page_index(page: Page) -> tuple[str, list[tuple[int, int, TextSpan]]]:
+    """The page's text as one normalised string, plus where each span sits in it.
+
+    Spans are normalised one by one and joined with a single space, so a value
+    broken across two lines on the pack still matches as one string, and any
+    match can be traced back to the spans (and so the bbox) it came from.
+    """
+    parts: list[str] = []
+    placed: list[tuple[int, int, TextSpan]] = []
+    pos = 0
+    for span in page.spans:
+        text = normalise(span.text)
+        if not text:
+            continue
+        if parts:
+            pos += 1  # the space that joins this span to the previous one
+        placed.append((pos, pos + len(text), span))
+        parts.append(text)
+        pos += len(text)
+    return " ".join(parts), placed
+
+
+def _at_word_boundary(text: str, start: int, end: int) -> bool:
+    """True unless the match is glued to a letter or digit on either side.
+
+    Stops "480 g" from matching inside "1480 g".
+    """
+    before_ok = start == 0 or not text[start - 1].isalnum() or not text[start].isalnum()
+    after_ok = end == len(text) or not text[end].isalnum() or not text[end - 1].isalnum()
+    return before_ok and after_ok
+
+
+def _union(boxes: list[list[float]]) -> list[float]:
+    """The smallest box that covers all the given boxes."""
+    return [
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    ]
+
+
+def find_text(value: str, artwork: Artwork) -> list[TextHit]:
+    """Every place `value` is printed, word for word, in the artwork's live text.
+
+    "Word for word" ignores only typography: curly vs straight quotes, '&' vs
+    'and', case, and line breaks. Returns an empty list for a flat image.
+    """
+    needle = normalise(value)
+    if not needle:
+        return []
+    hits: list[TextHit] = []
+    for page in artwork.pages:
+        text, placed = _page_index(page)
+        start = text.find(needle)
+        while start != -1:
+            end = start + len(needle)
+            if _at_word_boundary(text, start, end):
+                touched = [span.bbox for (a, b, span) in placed if a < end and b > start]
+                hits.append(TextHit(page=page.number, bbox=_union(touched)))
+            start = text.find(needle, end)  # non-overlapping: carry on after this match
+    return hits
+
+
+# --------------------------------------------------------------------------
+# Small helpers for the verdict rules
+# --------------------------------------------------------------------------
+
+
+def _is_waiting(new_value: str) -> bool:
+    """The brief has no value yet, so there is nothing for the agency to have done."""
+    return new_value in ("", "none", "null", "n/a", "tbc", "tbd") or new_value.startswith(
+        "to be supplied"
+    )
+
+
+def _is_removal(row: BriefRow, new_value: str) -> bool:
+    """'Remove', and the barcode instruction 'Leave barcode area empty ...'."""
+    if row.pending_item or new_value.startswith("remove"):
+        return True
+    return new_value.startswith("leave") and "empty" in new_value
+
+
+LOOSE_MATCH_MIN_WORDS = 5
+
+
+def _allows_loose_match(new_value: str) -> bool:
+    """Only long copy may match loosely (words present, order or punctuation off).
+
+    The loose match looks for each word anywhere on the page, so for a short
+    value it proves nothing: "per pack (600 g)" would "match" an untouched
+    "per pack (480 g)" header plus a "600 g" printed somewhere else. Short
+    values - weights, headers, codes - must match word for word.
+    """
+    return len(new_value.split()) >= LOOSE_MATCH_MIN_WORDS
+
+
+def _short(text: str, limit: int = 60) -> str:
+    """Quote a value in an evidence sentence without letting it run on."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _pages(hits: list[TextHit]) -> str:
+    """'page 1' or 'pages 1, 2' - where the hits are."""
+    numbers = sorted({h.page for h in hits})
+    label = "page" if len(numbers) == 1 else "pages"
+    return f"{label} {', '.join(str(n) for n in numbers)}"
+
+
+# --------------------------------------------------------------------------
+# The verdicts
+# --------------------------------------------------------------------------
+
+
+def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
+    """Judge one brief row. See the verdict table in the module docstring."""
+    new = normalise(row.new_value)
+    base = {
+        "row_id": row.id,
+        "element": row.element,
+        "current_value": row.current_value,
+        "new_value": row.new_value,
+    }
+
+    # 1. Nothing to check yet, or nothing we can check by text.
+    if _is_waiting(new):
+        return RowCheck(
+            **base,
+            verdict="waiting",
+            evidence="The brief has no new value yet, so there is nothing to check.",
+        )
+    if not revised.has_live_text:
+        return RowCheck(**base, verdict="check_by_eye", evidence=NO_TEXT_LAYER)
+    if not find_text(row.current_value, original):
+        return RowCheck(**base, verdict="check_by_eye", evidence=NOT_TEXT_ON_ORIGINAL)
+
+    old_hits = find_text(row.current_value, revised)
+    old_quoted = f'"{_short(row.current_value)}"'
+
+    # 2. Removals (including the empty barcode area): only the old value matters.
+    if _is_removal(row, new):
+        if old_hits:
+            return RowCheck(
+                **base,
+                verdict="missed",
+                evidence=f"Should be removed, but {old_quoted} is still printed ({_pages(old_hits)}).",
+                old_value_hits=old_hits,
+            )
+        return RowCheck(**base, verdict="done", evidence=f"Removed: {old_quoted} is no longer printed.")
+
+    # 3. Replacements: is the new value printed, and is the old one gone?
+    new_hits = find_text(row.new_value, revised)
+    # Only text the revision ADDED counts: if "600 g" was already printed
+    # somewhere on the original, finding it again proves nothing.
+    new_present = len(new_hits) > len(find_text(row.new_value, original))
+    approximate = False
+    if not new_hits and _allows_loose_match(new) and value_is_grounded(
+        row.new_value, revised.extracted_text()
+    ):
+        # Lenient fallback, but only if the original did not already match loosely.
+        if not value_is_grounded(row.new_value, original.extracted_text()):
+            new_present = approximate = True
+
+    # If the new value contains the old one ("Oats" -> "Oats (60%)"), every
+    # printed new value is also an old hit; only the extra ones are leftovers.
+    if normalise(row.current_value) in new:
+        old_present = len(old_hits) > len(new_hits)
+    else:
+        old_present = bool(old_hits)
+    leftovers = old_hits if old_present else []
+
+    new_quoted = f'"{_short(row.new_value)}"'
+    loose = " (approximate match, not word for word)" if approximate else ""
+    if new_present and not old_present:
+        verdict, evidence = "done", f"{new_quoted} is printed{loose} and {old_quoted} is gone."
+    elif new_present and old_present:
+        verdict, evidence = (
+            "partly_done",
+            f"{new_quoted} is printed{loose}, but {old_quoted} is still printed too "
+            f"({_pages(old_hits)}).",
+        )
+    elif old_present:
+        verdict, evidence = (
+            "missed",
+            f"{old_quoted} is still printed ({_pages(old_hits)}) and {new_quoted} is not.",
+        )
+    else:
+        verdict, evidence = (
+            "not_found",
+            f"Neither {old_quoted} nor {new_quoted} is printed word for word. "
+            "The text may have been reworded - check by eye.",
+        )
+
+    return RowCheck(
+        **base,
+        verdict=verdict,
+        evidence=evidence,
+        old_value_hits=leftovers,
+        new_value_hits=new_hits,
+        approximate=approximate,
+    )
+
+
+def check_protected(item: ProtectedElement, original: Artwork, revised: Artwork) -> ProtectCheck:
+    """A 'Do not change' item must still be printed exactly as on the original."""
+    base = {
+        "element": item.element,
+        "current_value": item.current_value,
+        "element_id": item.element_id,
+    }
+    if not revised.has_live_text:
+        return ProtectCheck(**base, verdict="check_by_eye", evidence=NO_TEXT_LAYER)
+
+    before = find_text(item.current_value, original)
+    if not before:
+        return ProtectCheck(**base, verdict="check_by_eye", evidence=NOT_TEXT_ON_ORIGINAL)
+
+    after = find_text(item.current_value, revised)
+    quoted = f'"{_short(item.current_value)}"'
+    if len(after) >= len(before):
+        return ProtectCheck(**base, verdict="unchanged", evidence=f"{quoted} is still printed exactly as before.")
+    if after:
+        return ProtectCheck(
+            **base,
+            verdict="changed",
+            evidence=f"{quoted} was printed {len(before)} times on the original but only "
+            f"{len(after)} in the revision.",
+        )
+    return ProtectCheck(
+        **base,
+        verdict="changed",
+        evidence=f"{quoted} is no longer printed exactly as before, but the brief says do not change it.",
+    )
+
+
+def check_revision(brief: Brief, original: Artwork, revised: Artwork) -> RevisionCheckReport:
+    """Check every brief row and every 'Do not change' item against the revision.
+
+    Pure function: no model call, no file I/O. The caller loads both artworks
+    with `src.ingest.load_artwork`.
+    """
+    report = RevisionCheckReport(
+        revised_path=revised.path,
+        revised_has_live_text=revised.has_live_text,
+    )
+    for row in brief.rows:
+        if row.status == "rejected":  # a rejected row is not part of the brief
+            continue
+        report.rows.append(check_row(row, original, revised))
+    for item in brief.do_not_change:
+        report.protected.append(check_protected(item, original, revised))
+    return report
