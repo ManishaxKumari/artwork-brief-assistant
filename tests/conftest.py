@@ -130,6 +130,28 @@ def artwork(example_artwork_path: Path):
     return load_artwork(example_artwork_path)
 
 
+def _revised_artwork(name: str):
+    """One of the generated agency revisions, built on demand if it is missing."""
+    path = SAMPLES / f"example_artwork_v2_{name}.pdf"
+    if not path.exists():
+        from tools.make_example_artwork import build_revisions
+
+        build_revisions()
+    return load_artwork(path)
+
+
+@pytest.fixture(scope="session")
+def revised_good():
+    """The agency's revision with every checkable brief row done correctly."""
+    return _revised_artwork("good")
+
+
+@pytest.fixture(scope="session")
+def revised_mistakes():
+    """The agency's revision with three planted mistakes."""
+    return _revised_artwork("mistakes")
+
+
 @pytest.fixture(scope="session")
 def email_text() -> str:
     return load_email(SAMPLES / "email.txt")

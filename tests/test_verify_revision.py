@@ -19,6 +19,7 @@ from src.stages.verify_revision import (
     check_row,
     find_text,
 )
+from tools.make_example_artwork import GOOD_REVISION
 
 SAMPLE_BRIEF = Path(__file__).resolve().parent.parent / "samples" / "sample_output" / "revision_brief.json"
 
@@ -277,56 +278,61 @@ def sample_brief() -> Brief:
     )
 
 
-def revise(artwork: Artwork, replacements: dict[str, str]) -> Artwork:
-    """Simulate the agency's edit: replace text inside the spans of a real artwork."""
-    revised = artwork.model_copy(deep=True)
-    for page in revised.pages:
-        for span in page.spans:
-            for old, new in replacements.items():
-                span.text = span.text.replace(old, new)
-    return revised
-
-
-# What a careful agency would do with the sample brief, line by line.
-GOOD_EDITS = {
-    "Start tapping, swishing & shaking your tail fins!": "Berry good mornings start with a splash of crunch",
-    "MADE WITH REAL HONEY": "",
-    "NET WT 480 g": "NET WT 600 g",
-    "(16.9 oz)": "(21.2 oz)",
-    "Coconut oil (6%)": "",
-    "Honey (9%)": "Date syrup",
-    "per pack (480 g)": "per pack (600 g)",
-    "5 012345 678900": "",
-}
-
-
 class TestBerryCrunchSample:
+    """The committed sample brief against the generated revisions.
+
+    The revisions come from tools/make_example_artwork.py (GOOD_REVISION and
+    MISTAKES_REVISION), drawn as real PDFs and read back through ingest.
+    """
+
     def test_an_untouched_revision_has_nothing_done(self, artwork):
         report = check_revision(sample_brief(), artwork, artwork)
         verdicts = {c.verdict for c in report.rows}
         assert "done" not in verdicts
         assert {c.verdict for c in report.protected} <= {"unchanged", "check_by_eye"}
 
-    def test_a_careful_revision_has_every_checkable_row_done(self, artwork):
-        report = check_revision(sample_brief(), artwork, revise(artwork, GOOD_EDITS))
+    def test_a_careful_revision_has_every_checkable_row_done(self, artwork, revised_good):
+        report = check_revision(sample_brief(), artwork, revised_good)
         for check in report.rows:
             assert check.verdict in {"done", "waiting", "check_by_eye"}, (check.row_id, check.evidence)
-        assert sum(c.verdict == "done" for c in report.rows) == len(GOOD_EDITS)
+        assert sum(c.verdict == "done" for c in report.rows) == len(GOOD_REVISION)
         assert report.problems() == []
 
-    def test_a_careless_revision_is_caught(self, artwork):
-        edits = dict(GOOD_EDITS)
-        del edits["per pack (480 g)"]           # forgot the nutrition header
-        del edits["MADE WITH REAL HONEY"]       # left the honey claim in
-        edits["HIGH IN FIBRE"] = "HIGH FIBRE"   # touched a protected claim
-        report = check_revision(sample_brief(), artwork, revise(artwork, edits))
+    def test_a_careless_revision_is_caught(self, artwork, revised_mistakes):
+        report = check_revision(sample_brief(), artwork, revised_mistakes)
         problems = {(c.element, c.verdict) for c in report.problems()}
-        assert ("Honey claim (front)", "missed") in problems
-        assert ("Nutrition - per pack column header", "missed") in problems
-        assert any(verdict == "changed" for _, verdict in problems)
-        assert len(problems) == 3
+        assert problems == {
+            ("Honey claim (front)", "missed"),                  # left the honey claim in
+            ("Nutrition - per pack column header", "missed"),   # forgot the nutrition header
+            ("High in fibre claim", "changed"),                 # touched a protected claim
+        }
 
-    def test_the_report_is_the_same_every_run(self, artwork):
-        revised = revise(artwork, GOOD_EDITS)
-        runs = [check_revision(sample_brief(), artwork, revised).model_dump_json() for _ in range(3)]
+    def test_a_missed_row_points_at_the_leftover_text(self, artwork, revised_mistakes):
+        report = check_revision(sample_brief(), artwork, revised_mistakes)
+        honey = next(c for c in report.rows if c.element == "Honey claim (front)")
+        assert len(honey.old_value_hits) == 1
+        hit = honey.old_value_hits[0]
+        assert hit.page == 1
+        assert hit.bbox[2] > hit.bbox[0] and hit.bbox[3] > hit.bbox[1]
+
+    def test_the_report_is_the_same_every_run(self, artwork, revised_good):
+        runs = [check_revision(sample_brief(), artwork, revised_good).model_dump_json() for _ in range(3)]
         assert len(set(runs)) == 1
+
+
+class TestRevisionGenerator:
+    def test_the_original_pack_is_unchanged_by_the_edit_support(self, artwork, tmp_path):
+        # build() with no edits must draw exactly the committed artwork's text.
+        # (Bytes differ - reportlab stamps a creation date - so compare text.)
+        from src.ingest import load_artwork
+        from tools.make_example_artwork import build
+
+        fresh = load_artwork(build(tmp_path / "fresh.pdf"))
+
+        def layer(a):
+            return [(s.text, [round(v, 2) for v in s.bbox]) for p in a.pages for s in p.spans]
+
+        assert layer(fresh) == layer(artwork)
+
+    def test_the_good_revision_left_the_barcode_area_empty(self, revised_good):
+        assert find_text("5 012345 678900", revised_good) == []

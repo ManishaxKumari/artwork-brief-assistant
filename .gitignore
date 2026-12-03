@@ -29,6 +29,8 @@ samples/*.png
 samples/*.jpg
 samples/*.jpeg
 !samples/example_artwork.pdf
+!samples/example_artwork_v2_good.pdf
+!samples/example_artwork_v2_mistakes.pdf
 
 # --- editors / os ---
 .vscode/

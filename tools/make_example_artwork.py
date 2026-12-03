@@ -11,7 +11,9 @@ text layer so that:
     nutrition panel with a per-pack column, a barcode with digits)
 
 Run:  python -m tools.make_example_artwork
-Out:  samples/example_artwork.pdf
+Out:  samples/example_artwork.pdf             the original 480 g pack
+      samples/example_artwork_v2_good.pdf     a correct agency revision
+      samples/example_artwork_v2_mistakes.pdf a revision with three mistakes
 
 Replace it with the real artwork when you have it - nothing in the pipeline is
 tuned to this file.
@@ -26,7 +28,31 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-OUT = Path(__file__).resolve().parent.parent / "samples" / "example_artwork.pdf"
+SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+OUT = SAMPLES / "example_artwork.pdf"
+OUT_V2_GOOD = SAMPLES / "example_artwork_v2_good.pdf"
+OUT_V2_MISTAKES = SAMPLES / "example_artwork_v2_mistakes.pdf"
+
+BARCODE_DIGITS = "5 012345 678900"
+
+# What a careful agency would send back for the sample brief: every row that
+# has a value is done, every "to be supplied" row is left alone for now.
+GOOD_REVISION: dict[str, str] = {
+    "Start tapping, swishing & shaking your tail fins!": "Berry good mornings start with a splash of crunch",
+    "MADE WITH REAL HONEY": "",
+    "NET WT 480 g": "NET WT 600 g",
+    "(16.9 oz)": "(21.2 oz)",
+    "Coconut oil (6%), ": "",
+    "Honey (9%)": "Date syrup",
+    "per pack (480 g)": "per pack (600 g)",
+    BARCODE_DIGITS: "",
+}
+
+# A careless revision with three planted mistakes, for testing and demos.
+MISTAKES_REVISION: dict[str, str] = {
+    **{k: v for k, v in GOOD_REVISION.items() if k not in ("MADE WITH REAL HONEY", "per pack (480 g)")},
+    "HIGH IN FIBRE": "HIGH FIBRE",  # touched a claim the brief says not to change
+}
 
 CREAM = colors.HexColor("#FDF6E3")
 BERRY = colors.HexColor("#8E2A52")
@@ -77,11 +103,18 @@ def _honey_drop(c: canvas.Canvas, x: float, y: float, scale: float = 1.0) -> Non
     c.restoreState()
 
 
-def _barcode(c: canvas.Canvas, x: float, y: float, w: float, h: float) -> None:
-    """A placeholder barcode plus its human-readable digits."""
+def _barcode(c: canvas.Canvas, x: float, y: float, w: float, h: float, digits: str) -> None:
+    """A placeholder barcode plus its human-readable digits.
+
+    Empty `digits` draws only the clear white box: the barcode area left
+    empty, as the brief asks while the new code comes from GS1.
+    """
     c.saveState()
     c.setFillColor(colors.white)
     c.rect(x - 3, y - 3, w + 6, h + 14, fill=1, stroke=0)
+    if not digits.strip():
+        c.restoreState()
+        return
     c.setFillColor(INK)
     widths = [1.1, 0.6, 1.8, 0.6, 1.1, 2.2, 0.6, 1.1, 0.6, 1.8, 1.1, 0.6,
               2.2, 0.6, 1.1, 1.8, 0.6, 1.1, 0.6, 2.2, 1.1, 0.6, 1.8, 0.6]
@@ -93,15 +126,44 @@ def _barcode(c: canvas.Canvas, x: float, y: float, w: float, h: float) -> None:
         if cursor > x + w:
             break
     c.setFont("Helvetica", 7)
-    c.drawString(x, y - 9, "5 012345 678900")
+    c.drawString(x, y - 9, digits)
     c.restoreState()
 
 
-def build(path: Path = OUT) -> Path:
+def build(
+    path: Path = OUT,
+    *,
+    replacements: dict[str, str] | None = None,
+    honey_drop: bool = True,
+    barcode: bool = True,
+    title: str = "Dancing Fish Granola Co. - Berry Crunch 480 g - artwork v4",
+) -> Path:
+    """Draw the pack. With no arguments this is the original v4 artwork.
+
+    The keyword arguments let us draw an agency's *revision* of the same pack
+    (see GOOD_REVISION, MISTAKES_REVISION and build_revisions): `replacements`
+    swaps text before it is drawn (an empty replacement removes the line),
+    `honey_drop` switches the honey drop picture off, and `barcode=False`
+    leaves the barcode area as an empty white box.
+    """
+    edits = replacements or {}
+
+    def t(text: str) -> str:
+        """Apply the revision's text edits to one piece of text."""
+        for old, new in edits.items():
+            text = text.replace(old, new)
+        return text
+
+    def draw(x: float, y: float, text: str) -> None:
+        """drawString, but a line the revision emptied is not drawn at all."""
+        text = t(text)
+        if text.strip():
+            c.drawString(x, y, text)
+
     path.parent.mkdir(parents=True, exist_ok=True)
     width, height = landscape(A4)
     c = canvas.Canvas(str(path), pagesize=landscape(A4))
-    c.setTitle("Dancing Fish Granola Co. - Berry Crunch 480 g - artwork v4")
+    c.setTitle(title)
 
     c.setFillColor(CREAM)
     c.rect(0, 0, width, height, fill=1, stroke=0)
@@ -114,47 +176,48 @@ def build(path: Path = OUT) -> Path:
 
     c.setFont("Helvetica", 7)
     c.setFillColor(colors.HexColor("#999999"))
-    c.drawString(14 * mm, height - 8 * mm, "FRONT PANEL")
-    c.drawString(mid + 8 * mm, height - 8 * mm, "BACK PANEL")
+    draw(14 * mm, height - 8 * mm, "FRONT PANEL")
+    draw(mid + 8 * mm, height - 8 * mm, "BACK PANEL")
 
     # ---------------- FRONT PANEL ----------------
     left = 16 * mm
     c.setFillColor(TEAL)
     c.setFont("Helvetica-Bold", 13)
-    c.drawString(left, height - 26 * mm, "Dancing Fish Granola Co.")
+    draw(left, height - 26 * mm, "Dancing Fish Granola Co.")
 
     c.setFillColor(BERRY)
     c.setFont("Helvetica-Bold", 36)
-    c.drawString(left, height - 44 * mm, "BERRY CRUNCH")
+    draw(left, height - 44 * mm, "BERRY CRUNCH")
 
     c.setFillColor(INK)
     c.setFont("Helvetica-Oblique", 12)
-    c.drawString(left, height - 54 * mm, "Crunchy oat granola with real berries & honey")
+    draw(left, height - 54 * mm, "Crunchy oat granola with real berries & honey")
 
     _fish(c, left + 8 * mm, height - 80 * mm, 1.5)
-    _honey_drop(c, left + 72 * mm, height - 78 * mm, 1.6)
+    if honey_drop:
+        _honey_drop(c, left + 72 * mm, height - 78 * mm, 1.6)
 
     c.setFillColor(GOLD)
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(left + 82 * mm, height - 76 * mm, "MADE WITH REAL HONEY")
+    draw(left + 82 * mm, height - 76 * mm, "MADE WITH REAL HONEY")
 
     # The marketing line the email wants removed.
     c.setFillColor(BERRY)
     c.setFont("Helvetica-BoldOblique", 13)
-    c.drawString(left, height - 100 * mm, "Start tapping, swishing & shaking your tail fins!")
+    draw(left, height - 100 * mm, "Start tapping, swishing & shaking your tail fins!")
 
     # Net weight, plus the printed ounce equivalent (an implied change).
     c.setFillColor(INK)
     c.setFont("Helvetica-Bold", 20)
-    c.drawString(left, 24 * mm, "NET WT 480 g")
+    draw(left, 24 * mm, "NET WT 480 g")
     c.setFont("Helvetica", 11)
-    c.drawString(left + 52 * mm, 25 * mm, "(16.9 oz)")
+    draw(left + 52 * mm, 25 * mm, "(16.9 oz)")
 
     c.setFont("Helvetica-Bold", 9)
     c.setFillColor(TEAL)
-    c.drawString(left, 16 * mm, "HIGH IN FIBRE")
-    c.drawString(left + 32 * mm, 16 * mm, "NO PALM OIL")
-    c.drawString(left + 66 * mm, 16 * mm, "V  SUITABLE FOR VEGETARIANS")
+    draw(left, 16 * mm, "HIGH IN FIBRE")
+    draw(left + 32 * mm, 16 * mm, "NO PALM OIL")
+    draw(left + 66 * mm, 16 * mm, "V  SUITABLE FOR VEGETARIANS")
 
     # ---------------- BACK PANEL ----------------
     right = mid + 10 * mm
@@ -162,7 +225,7 @@ def build(path: Path = OUT) -> Path:
     c.setFillColor(INK)
 
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(right, top, "INGREDIENTS")
+    draw(right, top, "INGREDIENTS")
     c.setFont("Helvetica", 8)
     ingredients = (
         "Wholegrain OAT flakes (58%), Dried berries (12%) (cranberries, "
@@ -172,19 +235,19 @@ def build(path: Path = OUT) -> Path:
     text = c.beginText(right, top - 10)
     text.setFont("Helvetica", 8)
     text.setLeading(10)
-    for line in _wrap(ingredients, 92):
+    for line in _wrap(t(ingredients), 92):
         text.textLine(line)
     c.drawText(text)
 
     c.setFont("Helvetica-Bold", 8)
-    c.drawString(right, top - 46, "ALLERGENS: Contains ALMONDS. May contain traces of other NUTS.")
+    draw(right, top - 46, "ALLERGENS: Contains ALMONDS. May contain traces of other NUTS.")
 
     c.setFont("Helvetica", 8)
-    c.drawString(right, top - 60, "Sweetened only with honey - no refined sugar added.")
+    draw(right, top - 60, "Sweetened only with honey - no refined sugar added.")
 
     # Nutrition table, including a per-pack column tied to the pack size.
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(right, top - 80, "NUTRITION")
+    draw(right, top - 80, "NUTRITION")
     c.setFont("Helvetica", 7.5)
     rows = [
         ("Typical values", "per 100 g", "per 50 g serving", "per pack (480 g)"),
@@ -200,26 +263,26 @@ def build(path: Path = OUT) -> Path:
     y = top - 92
     for index, row in enumerate(rows):
         c.setFont("Helvetica-Bold" if index == 0 else "Helvetica", 7.5)
-        c.drawString(right, y, row[0])
-        c.drawString(right + 54 * mm, y, row[1])
-        c.drawString(right + 82 * mm, y, row[2])
-        c.drawString(right + 112 * mm, y, row[3])
+        draw(right, y, row[0])
+        draw(right + 54 * mm, y, row[1])
+        draw(right + 82 * mm, y, row[2])
+        draw(right + 112 * mm, y, row[3])
         y -= 9.5
 
     c.setFont("Helvetica-Bold", 8)
-    c.drawString(right, y - 6, "About 10 servings per pack")
+    draw(right, y - 6, "About 10 servings per pack")
 
     c.setFont("Helvetica", 7.5)
-    c.drawString(right, y - 22, "Store in a cool, dry place. Once opened, reseal and use within 4 weeks.")
-    c.drawString(right, y - 32, "Best before: see top of pack.")
-    c.drawString(right, y - 46, "Dancing Fish Granola Co., Unit 7 Harbour Works, Bristol BS1 4TR, United Kingdom.")
-    c.drawString(right, y - 56, "Produced in the UK. www.dancingfishgranola.example")
+    draw(right, y - 22, "Store in a cool, dry place. Once opened, reseal and use within 4 weeks.")
+    draw(right, y - 32, "Best before: see top of pack.")
+    draw(right, y - 46, "Dancing Fish Granola Co., Unit 7 Harbour Works, Bristol BS1 4TR, United Kingdom.")
+    draw(right, y - 56, "Produced in the UK. www.dancingfishgranola.example")
 
-    _barcode(c, right, 20 * mm, 42 * mm, 14 * mm)
+    _barcode(c, right, 20 * mm, 42 * mm, 14 * mm, t(BARCODE_DIGITS) if barcode else "")
 
     c.setFont("Helvetica", 6.5)
     c.setFillColor(colors.HexColor("#777777"))
-    c.drawString(right + 60 * mm, 22 * mm, "Artwork v4  |  SKU DFG-BC-480  |  do not scale")
+    draw(right + 60 * mm, 22 * mm, "Artwork v4  |  SKU DFG-BC-480  |  do not scale")
 
     c.showPage()
     c.save()
@@ -239,5 +302,20 @@ def _wrap(text: str, width: int) -> list[str]:
     return lines
 
 
+def build_revisions() -> list[Path]:
+    """The two revised packs the agency 'sends back', for the revision check.
+
+    Mistakes made in the careless one: the honey claim is left in, the
+    per-pack nutrition header still says 480 g, and "HIGH IN FIBRE" (on the
+    do-not-change list) became "HIGH FIBRE".
+    """
+    title = "Dancing Fish Granola Co. - Berry Crunch 600 g - agency revision"
+    return [
+        build(OUT_V2_GOOD, replacements=GOOD_REVISION, honey_drop=False, barcode=False, title=title),
+        build(OUT_V2_MISTAKES, replacements=MISTAKES_REVISION, honey_drop=False, barcode=False, title=title),
+    ]
+
+
 if __name__ == "__main__":
-    print(f"Wrote {build()}")
+    for written in [build(), *build_revisions()]:
+        print(f"Wrote {written}")
