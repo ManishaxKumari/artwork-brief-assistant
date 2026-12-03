@@ -13,6 +13,9 @@ from src.checks import _main, format_pack_checks
 from src.models import Artwork, Page, PackFinding, TextSpan
 from src.stages.pack_checks import (
     check_barcodes,
+    check_ingredient_percentages,
+    declared_percentage,
+    split_top_level,
     gtin_check_digit,
     is_valid_gtin,
     run_pack_checks,
@@ -85,6 +88,68 @@ class TestBarcodeCheck:
 
 
 # --------------------------------------------------------------------------
+# #11 Ingredient percentages
+# --------------------------------------------------------------------------
+
+
+class TestIngredientParsing:
+    def test_commas_inside_brackets_do_not_split(self):
+        items = split_top_level("Oats (58%), Berries (12%) (cranberries, blueberries), Salt")
+        assert items == ["Oats (58%)", "Berries (12%) (cranberries, blueberries)", "Salt"]
+
+    @pytest.mark.parametrize(
+        "item, expected",
+        [
+            ("Oats (58%)", 58.0),
+            ("Dried berries (12%) (cranberries (5%), blueberries)", 12.0),
+            ("Chocolate (cocoa (30%), sugar)", None),   # 30% is the cocoa's, not the chocolate's
+            ("Sea salt", None),
+            ("Honey (0,5%)", 0.5),
+        ],
+    )
+    def test_only_the_items_own_percentage_counts(self, item, expected):
+        assert declared_percentage(item) == expected
+
+
+class TestIngredientPercentages:
+    def test_a_sensible_list_gives_no_finding(self):
+        art = make_artwork("INGREDIENTS", "Oats (58%), Berries (12%), Honey (9%), Salt.")
+        assert check_ingredient_percentages(art) == []
+
+    def test_more_than_100_percent_is_reported_with_the_sum(self):
+        art = make_artwork("INGREDIENTS: Oats (70%), Berries (25%), Honey (9%).")
+        findings = check_ingredient_percentages(art)
+        assert [f.title for f in findings] == ["Ingredient percentages add up to more than 100%"]
+        assert "104%" in findings[0].detail and "70% + 25% + 9%" in findings[0].detail
+
+    def test_a_rising_percentage_is_out_of_order(self):
+        art = make_artwork("INGREDIENTS: Oats (40%), Honey (9%), Berries (12%), Salt.")
+        findings = check_ingredient_percentages(art)
+        assert [f.title for f in findings] == ["Ingredient percentages are out of order"]
+        assert '"Berries" (12%) comes after "Honey" (9%)' in findings[0].detail
+
+    def test_small_ingredients_may_be_in_any_order(self):
+        art = make_artwork("INGREDIENTS: Oats (90%), Salt (1%), Yeast (1.5%).")
+        assert check_ingredient_percentages(art) == []
+
+    def test_the_list_ends_at_the_allergen_statement(self):
+        art = make_artwork("INGREDIENTS: Oats (60%), Honey (30%)", "ALLERGENS: Contains OATS (100%)")
+        assert check_ingredient_percentages(art) == []
+
+    def test_a_decimal_point_does_not_end_the_list(self):
+        art = make_artwork("INGREDIENTS: Oats (60%), Honey (39.5%), Salt (0.5%).")
+        assert check_ingredient_percentages(art) == []
+        art = make_artwork("INGREDIENTS: Oats (60%), Honey (39.5%), Salt (0.5%), Nuts (2.5%).")
+        assert [f.title for f in check_ingredient_percentages(art)] == [
+            "Ingredient percentages add up to more than 100%",
+            "Ingredient percentages are out of order",
+        ]
+
+    def test_no_ingredients_list_no_finding(self):
+        assert check_ingredient_percentages(make_artwork("NET WT 480 g")) == []
+
+
+# --------------------------------------------------------------------------
 # The stage as a whole
 # --------------------------------------------------------------------------
 
@@ -97,7 +162,7 @@ class TestRunPackChecks:
 
     def test_the_sample_pack_adds_up(self, artwork):
         report = run_pack_checks(artwork)
-        assert "barcode" in report.checks_run
+        assert report.checks_run == ["barcode", "ingredient_percentages"]
         assert report.findings == []
 
     def test_findings_become_numbered_open_items(self):
