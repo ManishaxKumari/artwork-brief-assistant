@@ -52,6 +52,8 @@ def summary_line(report: RevisionCheckReport) -> str:
         for verdict, label in VERDICT_LABELS.items()
         if counts.get(verdict)
     ]
+    if report.unrequested:
+        parts.insert(0, f"{len(report.unrequested)} change(s) nobody asked for")
     return ", ".join(parts) if parts else "nothing to check"
 
 
@@ -104,6 +106,14 @@ def format_report(report: RevisionCheckReport) -> str:
         lines.append(f"  [{VERDICT_LABELS[check.verdict]}] {row} {check.element}")
         lines.append(f"      {check.evidence}")
 
+    # Text the agency changed although no brief row asked for it.
+    lines.append("")
+    lines.append(f"CHANGES NOBODY ASKED FOR ({len(report.unrequested)})")
+    if not report.unrequested:
+        lines.append("  None - every text change is explained by the brief.")
+    for change in report.unrequested:
+        lines.append(f"  [{change.kind.capitalize()}] page {change.page}: {change.context}")
+
     # The revision must also add up on its own (barcode digit, weights, ...).
     lines.append("")
     lines.append(format_pack_checks(report.pack_checks))
@@ -140,7 +150,7 @@ def _main(argv: list[str]) -> int:
     if csv_path:
         to_dataframe(report).to_csv(csv_path, index=False)
         print(f"\nSaved the report table to {csv_path}")
-    return 1 if report.problems() else 0
+    return 1 if report.problems() or report.unrequested else 0
 
 
 if __name__ == "__main__":  # pragma: no cover

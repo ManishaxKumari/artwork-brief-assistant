@@ -332,3 +332,50 @@ class TestRevisionGenerator:
 
     def test_the_good_revision_left_the_barcode_area_empty(self, revised_good):
         assert find_text("5 012345 678900", revised_good) == []
+
+
+# --------------------------------------------------------------------------
+# #2 Changes nobody asked for
+# --------------------------------------------------------------------------
+
+
+from src.stages.verify_revision import find_unrequested_changes  # noqa: E402
+
+
+class TestUnrequestedChanges:
+    original = make_artwork("NET WT 480 g", "Store in a cool, dry place.", "Best before: see top of pack.")
+    brief = Brief(rows=[make_row("NET WT 480 g", "NET WT 600 g")])
+
+    def test_a_requested_change_is_not_reported(self):
+        revised = make_artwork("NET WT 600 g", "Store in a cool, dry place.", "Best before: see top of pack.")
+        assert find_unrequested_changes(self.brief, self.original, revised) == []
+
+    def test_an_edit_nobody_asked_for_is_reported_with_context(self):
+        revised = make_artwork("NET WT 600 g", "Store in a cool, damp place.", "Best before: see top of pack.")
+        changes = find_unrequested_changes(self.brief, self.original, revised)
+        assert [(c.kind, c.text) for c in changes] == [("removed", "dry"), ("added", "damp")]
+        assert changes[1].context == "... in a cool, [damp] place. Best before: ..."
+        assert changes[1].bbox is not None   # can be boxed on the revision
+
+    def test_removed_text_nobody_asked_about_is_reported(self):
+        revised = make_artwork("NET WT 600 g", "Store in a cool, dry place.")
+        changes = find_unrequested_changes(self.brief, self.original, revised)
+        assert [(c.kind, c.text) for c in changes] == [("removed", "Best before: see top of pack.")]
+
+    def test_rewrapped_lines_are_not_a_change(self):
+        original = make_artwork("Oats (58%), Honey", "(9%), Almonds (4%), Salt.")
+        revised = make_artwork("Oats (58%),", "Honey (9%), Almonds", "(4%), Salt.")
+        assert find_unrequested_changes(Brief(), original, revised) == []
+
+    def test_a_single_letter_is_not_explained_by_a_longer_value_by_accident(self):
+        # "kg" is not inside "NET WT 480 g" as a word, so swapping g for kg elsewhere is reported.
+        original = make_artwork("NET WT 480 g", "Fill to 1 g")
+        revised = make_artwork("NET WT 600 g", "Fill to 1 kg")
+        assert ("added", "kg") in [(c.kind, c.text) for c in find_unrequested_changes(self.brief, original, revised)]
+
+    def test_the_report_carries_them_and_the_sample_revisions_have_none(self, artwork, revised_good, revised_mistakes):
+        assert check_revision(sample_brief(), artwork, revised_good).unrequested == []
+        assert check_revision(sample_brief(), artwork, revised_mistakes).unrequested == []
+
+    def test_a_flat_revision_is_not_compared(self):
+        assert check_revision(self.brief, self.original, flat_image()).unrequested == []

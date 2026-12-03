@@ -385,6 +385,18 @@ class ProtectCheck(BaseModel):
     element_id: str = ""
 
 
+class UnrequestedChange(BaseModel):
+    """Text that was added or removed in the revision although no brief row asked for it."""
+
+    kind: Literal["added", "removed"]
+    text: str = Field(..., description="The words added or removed, as printed")
+    context: str = Field("", description="The change with a few words either side, for reading")
+    page: int = 1
+    bbox: list[float] | None = Field(
+        None, description="Where: on the revision for added text, on the original for removed text"
+    )
+
+
 class RevisionCheckReport(BaseModel):
     """Everything the revision check found. Built without any model call."""
 
@@ -394,6 +406,9 @@ class RevisionCheckReport(BaseModel):
     protected: list[ProtectCheck] = Field(default_factory=list)
     pack_checks: PackCheckReport = Field(
         default_factory=PackCheckReport, description="The pack checks, run on the revision"
+    )
+    unrequested: list[UnrequestedChange] = Field(
+        default_factory=list, description="Text changes that no brief row explains"
     )
 
     def counts(self) -> dict[str, int]:

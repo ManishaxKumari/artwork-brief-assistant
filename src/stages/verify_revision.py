@@ -26,6 +26,8 @@ guess.
 
 from __future__ import annotations
 
+import difflib
+
 from src.models import (
     Artwork,
     Brief,
@@ -37,6 +39,7 @@ from src.models import (
     RowCheck,
     TextHit,
     TextSpan,
+    UnrequestedChange,
 )
 from src.normalise import normalise, value_is_grounded
 from src.stages.pack_checks import run_pack_checks
@@ -312,4 +315,100 @@ def check_revision(brief: Brief, original: Artwork, revised: Artwork) -> Revisio
         report.rows.append(check_row(row, original, revised))
     for item in brief.do_not_change:
         report.protected.append(check_protected(item, original, revised))
+    if original.has_live_text and revised.has_live_text:
+        report.unrequested = find_unrequested_changes(brief, original, revised)
     return report
+
+
+# --------------------------------------------------------------------------
+# Changes nobody asked for
+# --------------------------------------------------------------------------
+
+
+def _words(text: str) -> list[str]:
+    """Normalised words with surrounding punctuation stripped, for comparison."""
+    return [w for w in (t.strip(",.;:()") for t in normalise(text).split()) if w]
+
+
+def _contains_words(haystack: list[str], needle: list[str]) -> bool:
+    """True when `needle` appears in `haystack` as consecutive words."""
+    if not needle or len(needle) > len(haystack):
+        return False
+    return any(haystack[i : i + len(needle)] == needle for i in range(len(haystack) - len(needle) + 1))
+
+
+def _explaining_values(brief: Brief) -> list[list[str]]:
+    """Every value that may legitimately change: what the rows replace, add and protect."""
+    values: list[str] = []
+    for row in brief.rows:
+        if row.status == "rejected":
+            continue
+        values.append(row.current_value)
+        new = normalise(row.new_value)
+        if not _is_waiting(new) and not _is_removal(row, new):
+            values.append(row.new_value)
+    # A protected item that changed is already reported by check_protected.
+    values += [item.current_value for item in brief.do_not_change]
+    return [w for w in (_words(v) for v in values) if w]
+
+
+def _explained(chunk: str, values: list[list[str]]) -> bool:
+    """A changed chunk is explained when it sits inside a brief value, or contains one."""
+    words = _words(chunk)
+    if not words:
+        return True  # punctuation only
+    return any(_contains_words(v, words) or _contains_words(words, v) for v in values)
+
+
+CONTEXT_WORDS = 3
+
+
+def _context(words: list[str], start: int, end: int) -> str:
+    """The changed words in [brackets], with a few words either side."""
+    before = words[max(0, start - CONTEXT_WORDS) : start]
+    after = words[end : end + CONTEXT_WORDS]
+    lead = "... " if start > CONTEXT_WORDS else ""
+    tail = " ..." if end + CONTEXT_WORDS < len(words) else ""
+    return lead + " ".join([*before, "[" + " ".join(words[start:end]) + "]", *after]) + tail
+
+
+def find_unrequested_changes(
+    brief: Brief, original: Artwork, revised: Artwork
+) -> list[UnrequestedChange]:
+    """Text added or removed in the revision that no brief row asked for.
+
+    Compares the two artworks word by word (Python's difflib), page by page,
+    so a paragraph that merely re-wraps onto different lines is not a change.
+    Each run of added or removed words is reported unless a brief row's old or
+    new value, or a protected item, explains it.
+    """
+    values = _explaining_values(brief)
+    changes: list[UnrequestedChange] = []
+    for before_page, after_page in zip(original.pages, revised.pages):
+        before = " ".join(s.text for s in before_page.spans).split()
+        after = " ".join(s.text for s in after_page.spans).split()
+        matcher = difflib.SequenceMatcher(
+            None, [normalise(w) for w in before], [normalise(w) for w in after], autojunk=False
+        )
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag in ("delete", "replace"):
+                removed = " ".join(before[i1:i2])
+                if not _explained(removed, values):
+                    hits = find_text(removed, original)
+                    changes.append(
+                        UnrequestedChange(
+                            kind="removed", text=removed, page=before_page.number,
+                            context=_context(before, i1, i2), bbox=hits[0].bbox if hits else None,
+                        )
+                    )
+            if tag in ("insert", "replace"):
+                added = " ".join(after[j1:j2])
+                if not _explained(added, values):
+                    hits = find_text(added, revised)
+                    changes.append(
+                        UnrequestedChange(
+                            kind="added", text=added, page=after_page.number,
+                            context=_context(after, j1, j2), bbox=hits[0].bbox if hits else None,
+                        )
+                    )
+    return changes

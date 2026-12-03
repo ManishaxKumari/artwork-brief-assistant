@@ -920,7 +920,8 @@ def run_revision_check(state, data: bytes, name: str) -> None:
     st.session_state["revision_error"] = None
     state.log("user", "check_revision", detail=f"{name}: {summary_line(report)}")
 
-    problems = len(report.problems())
+    # Unrequested text changes need the user's eye as much as a missed row.
+    problems = len(report.problems()) + len(report.unrequested)
     if problems:
         queue_toast(f"Revision checked - {problems} item(s) need attention", ":material/warning:")
     else:
@@ -940,6 +941,41 @@ def show_revised_page(revised, highlight: dict | None) -> None:
     else:
         alt = f"Revised artwork, page {page.number}"
     st.image(image_bytes, width="stretch", alt=alt)
+
+
+def show_unrequested(report) -> None:
+    """Text the agency added or removed although no brief row asked for it."""
+    changes = report.unrequested
+    label = "Changes nobody asked for - " + (f"{len(changes)} found" if changes else "none")
+    with st.expander(label, expanded=bool(changes), icon=":material/difference:"):
+        st.caption(
+            "Every word added or removed in the revision that no brief row, and no "
+            "Do-not-change item, explains. Line breaks are ignored."
+        )
+        if not changes:
+            st.success("Every text change in the revision is explained by the brief.")
+        for index, change in enumerate(changes):
+            with st.container(border=True):
+                st.markdown(
+                    f'<span class="mark implied">{change.kind}</span>'
+                    f'<span class="row-ref">page {change.page}</span>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    f'<div class="evidence">{html.escape(change.context or change.text)}</div>',
+                    unsafe_allow_html=True,
+                )
+                # Added text is on the revision, so it can be boxed there.
+                if change.kind == "added" and change.bbox and st.button(
+                    "Show on revision", icon=":material/my_location:", key=f"unrequested_show_{index}"
+                ):
+                    st.session_state["revision_highlight"] = {
+                        "page": change.page,
+                        "bbox": change.bbox,
+                        "label": f"added text {change.text!r}",
+                    }
+                    queue_toast(f"Added text boxed on page {change.page} of the revision", ":material/my_location:")
+                    st.rerun()
 
 
 def show_revision_check(state) -> None:
@@ -1022,12 +1058,19 @@ def show_revision_check(state) -> None:
                         ":material/my_location:",
                     )
                     st.rerun()
+    elif report.unrequested:
+        st.info(
+            "Every brief item that can be checked as text matches, but the agency "
+            "also changed text nobody asked for - see below.",
+            title="The brief items match",
+        )
     else:
         st.success(
             "Every item that can be checked as text matches the brief.",
             title="The revision matches the brief",
         )
 
+    show_unrequested(report)
     show_pack_checks(report.pack_checks, "the revision")
 
     st.dataframe(

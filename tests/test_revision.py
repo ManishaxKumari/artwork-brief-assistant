@@ -89,3 +89,17 @@ class TestCommandLine:
         assert _main(["x", str(SAMPLE_BRIEF)]) == 2
         assert "usage:" in capsys.readouterr().out
         assert _main(["x", "a", "b", "c", "--csv"]) == 2
+
+
+class TestUnrequestedInTheReport:
+    def test_they_are_listed_and_counted_in_the_summary(self, artwork):
+        report = check_revision(load_json(SAMPLE_BRIEF), artwork, artwork)
+        assert "CHANGES NOBODY ASKED FOR (0)" in format_report(report)
+
+        sneaky = artwork.model_copy(deep=True)
+        for span in sneaky.pages[0].spans:
+            span.text = span.text.replace("Best before: see top of pack.", "Best before: see base.")
+        report = check_revision(load_json(SAMPLE_BRIEF), artwork, sneaky)
+        text = format_report(report)
+        assert "CHANGES NOBODY ASKED FOR (2)" in text
+        assert summary_line(report).startswith("2 change(s) nobody asked for")

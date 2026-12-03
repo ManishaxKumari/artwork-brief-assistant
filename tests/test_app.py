@@ -357,3 +357,20 @@ class TestPackChecksPanel:
         assert not at.exception
         assert "Pack checks on the pack - 1 thing(s) do not add up" in [e.label for e in at.expander]
         assert any("ends in 1, should be 0" in w.value for w in at.warning)
+
+
+class TestUnrequestedPanel:
+    def test_the_good_revision_shows_none(self, analysed_state):
+        at = AppTest.from_file(APP_PATH, default_timeout=120)
+        at.session_state["state"] = analysed_state.model_copy(deep=True)
+        at.session_state["approved_reflow"] = False
+        at.run()
+        at.checkbox(key="continue_with_open").check().run()
+        [b for b in at.button if b.label == "Sign off all"][0].click().run()
+        [b for b in at.button if b.label == "Finalise and export"][0].click().run()
+        data = (REPO_ROOT / "samples" / "example_artwork_v2_good.pdf").read_bytes()
+        at.file_uploader(key="revised_upload").upload("example_artwork_v2_good.pdf", data)
+        at.run()
+        at.button(key="check_revision").click().run()
+        assert not at.exception
+        assert "Changes nobody asked for - none" in [e.label for e in at.expander]
