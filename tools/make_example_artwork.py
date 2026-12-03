@@ -137,6 +137,8 @@ def build(
     replacements: dict[str, str] | None = None,
     honey_drop: bool = True,
     barcode: bool = True,
+    fish: bool = True,
+    extras: list[tuple[float, float, str]] | None = None,
     title: str = "Dancing Fish Granola Co. - Berry Crunch 480 g - artwork v4",
 ) -> Path:
     """Draw the pack. With no arguments this is the original v4 artwork.
@@ -144,8 +146,11 @@ def build(
     The keyword arguments let us draw an agency's *revision* of the same pack
     (see GOOD_REVISION, MISTAKES_REVISION and build_revisions): `replacements`
     swaps text before it is drawn (an empty replacement removes the line),
-    `honey_drop` switches the honey drop picture off, and `barcode=False`
-    leaves the barcode area as an empty white box.
+    `honey_drop` switches the honey drop picture off, `barcode=False`
+    leaves the barcode area as an empty white box, `fish=False` leaves out the
+    mascot, and `extras` draws additional lines of text as (x pt, y pt, text)
+    with y measured up from the bottom, PDF style (used to move a value to a
+    different place on the pack).
     """
     edits = replacements or {}
 
@@ -194,7 +199,8 @@ def build(
     c.setFont("Helvetica-Oblique", 12)
     draw(left, height - 54 * mm, "Crunchy oat granola with real berries & honey")
 
-    _fish(c, left + 8 * mm, height - 80 * mm, 1.5)
+    if fish:
+        _fish(c, left + 8 * mm, height - 80 * mm, 1.5)
     if honey_drop:
         _honey_drop(c, left + 72 * mm, height - 78 * mm, 1.6)
 
@@ -284,6 +290,11 @@ def build(
     c.setFont("Helvetica", 6.5)
     c.setFillColor(colors.HexColor("#777777"))
     draw(right + 60 * mm, 22 * mm, "Artwork v4  |  SKU DFG-BC-480  |  do not scale")
+
+    c.setFillColor(INK)
+    c.setFont("Helvetica-Bold", 14)
+    for x, y, text in extras or []:
+        c.drawString(x, y, text)
 
     c.showPage()
     c.save()

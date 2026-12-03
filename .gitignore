@@ -32,9 +32,10 @@ samples/*.pdf
 samples/*.png
 samples/*.jpg
 samples/*.jpeg
-!samples/example_artwork.pdf
-!samples/example_artwork_v2_good.pdf
-!samples/example_artwork_v2_mistakes.pdf
+# Generated stand-ins (tools/make_*.py) are not client material: keep them.
+!samples/example_*.pdf
+!samples/example_*.png
+!samples/example_*.jpg
 
 # --- editors / os ---
 .vscode/
