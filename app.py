@@ -101,85 +101,178 @@ def reset() -> None:
 # --------------------------------------------------------------------------
 
 
+def _docket_head() -> None:
+    """The sidebar is a job bag: the artwork, the request, and the spec for
+    one job. Print production hands work over in exactly that package, so the
+    sidebar is labelled as one rather than as a generic settings panel."""
+    st.markdown(
+        '<div class="docket-head">'
+        '<span class="docket-title">Job bag</span>'
+        '<span class="docket-sub">artwork + change request</span>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _step(number: int, label: str, mark: str = "", mark_kind: str = "quiet") -> None:
+    """A numbered input step, with an optional status mark.
+
+    Numbered because this genuinely is a sequence: there is no brief without
+    an artwork and a request, in that order.
+    """
+    tag = f'<span class="mark {mark_kind}">{mark}</span>' if mark else ""
+    st.markdown(
+        f'<div class="step"><span class="step-no">{number}</span>'
+        f'<span class="step-label">{label}</span>{tag}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _setup_warnings() -> None:
+    """Anything that will make Analyse fail, said before it is pressed."""
+    if not sdk_is_installed():
+        # A different failure from a missing key, with a different fix.
+        st.error(
+            f"**The {SETTINGS.provider} SDK is not installed**, so analysis will "
+            f"fail.\n\nInstall it and restart Streamlit:\n\n"
+            f"```\npip install -r requirements.txt\n```\n\n"
+            f"or just `{sdk_install_hint()}`. If you installed requirements "
+            f"before switching provider, the SDK was not in the list yet."
+        )
+
+    if not has_api_key():
+        # Name the variable the ACTIVE provider actually needs - saying
+        # "ANTHROPIC_API_KEY" to someone running on Gemini sends them to the
+        # wrong console, and to a paid one at that.
+        env_var, console_url = PROVIDER_KEYS[SETTINGS.provider]
+        st.error(
+            f"**{env_var} is not set**, so analysis will fail.\n\n"
+            f"LLM_PROVIDER is currently `{SETTINGS.provider}`. Put these two lines "
+            f"in a file called `.env` in the project folder, then **restart "
+            f"Streamlit** (settings are read once at startup):\n\n"
+            f"```\nLLM_PROVIDER={SETTINGS.provider}\n{env_var}=your-key-here\n```\n\n"
+            f"Get a key at {console_url}"
+            + (
+                "  \n*(Gemini has a free tier - no card needed.)*"
+                if SETTINGS.provider == "gemini"
+                else "  \n*(No free tier. For a free run instead, set "
+                     "`LLM_PROVIDER=gemini`.)*"
+            )
+            + "\n\nRun `python -m src.config` in a terminal to check your setup."
+        )
+
+
 def sidebar() -> tuple[bytes | None, str, str, int, bool]:
     with st.sidebar:
-        st.header("1. Inputs")
+        _docket_head()
+        _setup_warnings()
 
-        if not sdk_is_installed():
-            # A different failure from a missing key, with a different fix.
-            st.error(
-                f"**The {SETTINGS.provider} SDK is not installed**, so analysis will "
-                f"fail.\n\nInstall it and restart Streamlit:\n\n"
-                f"```\npip install -r requirements.txt\n```\n\n"
-                f"or just `{sdk_install_hint()}`. If you installed requirements "
-                f"before switching provider, the SDK was not in the list yet."
-            )
-
-        if not has_api_key():
-            # Name the variable the ACTIVE provider actually needs - saying
-            # "ANTHROPIC_API_KEY" to someone running on Gemini sends them to
-            # the wrong console, and to a paid one at that.
-            env_var, console_url = PROVIDER_KEYS[SETTINGS.provider]
-            st.error(
-                f"**{env_var} is not set**, so analysis will fail.\n\n"
-                f"LLM_PROVIDER is currently `{SETTINGS.provider}`. Put these two lines "
-                f"in a file called `.env` in the project folder, then **restart "
-                f"Streamlit** (settings are read once at startup):\n\n"
-                f"```\nLLM_PROVIDER={SETTINGS.provider}\n{env_var}=your-key-here\n```\n\n"
-                f"Get a key at {console_url}"
-                + (
-                    "  \n*(Gemini has a free tier - no card needed.)*"
-                    if SETTINGS.provider == "gemini"
-                    else "  \n*(No free tier. For a free run instead, set "
-                         "`LLM_PROVIDER=gemini`.)*"
-                )
-                + "\n\nRun `python -m src.config` in a terminal to check your setup."
-            )
-
+        # ---- 1. the artwork -------------------------------------------------
+        # The heading has to be written AFTER the widget, because its status
+        # mark depends on what the widget returns. A placeholder reserves the
+        # spot so the label still reads above the thing it labels.
+        artwork_head = st.empty()
+        artwork_note = st.empty()
         upload = st.file_uploader(
             "Pack artwork",
             type=["pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff"],
             help="A PDF with live text gives the strongest grounding check.",
+            label_visibility="collapsed",
+        )
+        with artwork_head:
+            if upload is not None:
+                _step(1, "Pack artwork", upload.name, "email")
+            else:
+                _step(1, "Pack artwork", "none yet", "pending")
+        with artwork_note:
+            if upload is not None:
+                kind = (
+                    "PDF — text layer checked on load"
+                    if upload.name.lower().endswith(".pdf")
+                    else "flat image — no text layer to verify against"
+                )
+                st.caption(f"{kind} · {len(upload.getvalue()) / 1024:,.0f} kB")
+
+        # ---- 2. the change request -----------------------------------------
+        request_head = st.empty()
+        request_note = st.empty()
+
+        default_email = ""
+        use_sample = False
+        if SAMPLE_EMAIL_PATH.exists():
+            use_sample = st.checkbox("Use the sample Berry Crunch email", value=True)
+            if use_sample:
+                default_email = SAMPLE_EMAIL_PATH.read_text(encoding="utf-8-sig")
+
+        email_text = st.text_area(
+            "Email text",
+            value=default_email,
+            height=170,
+            label_visibility="collapsed",
+            placeholder="Paste the product team's email here...",
         )
 
-        st.markdown("**Product-team email**")
-        default_email = ""
-        if SAMPLE_EMAIL_PATH.exists():
-            if st.checkbox("Use the sample Berry Crunch email", value=True):
-                default_email = SAMPLE_EMAIL_PATH.read_text(encoding="utf-8-sig")
-        email_text = st.text_area("Email text", value=default_email, height=240)
-
-        email_upload = st.file_uploader("...or upload a .txt", type=["txt"])
+        # Tucked away: a second full dropzone next to the first one is a lot of
+        # furniture for the less common path.
+        with st.expander("Upload a .txt instead"):
+            email_upload = st.file_uploader(
+                "Email file", type=["txt"], label_visibility="collapsed"
+            )
         if email_upload is not None:
             email_text = email_upload.getvalue().decode("utf-8-sig")
 
-        st.divider()
-        st.header("Settings")
-        change_count = st.number_input(
-            "Changes stated in the task brief",
-            min_value=0,
-            max_value=20,
-            value=3,
-            help=(
-                "The problem statement says 'three changes'. The assistant compares "
-                "this with what the email actually contains and asks you to confirm "
-                "the grouping."
-            ),
+        with request_head:
+            if email_text.strip():
+                _step(2, "Change request", f"{len(email_text.split())} words", "email")
+            else:
+                _step(2, "Change request", "none yet", "pending")
+        with request_note:
+            if email_text.strip():
+                source = (
+                    email_upload.name
+                    if email_upload is not None
+                    else ("sample Berry Crunch email" if use_sample else "pasted text")
+                )
+                st.caption(source)
+
+        # ---- the action, right after the things it acts on ------------------
+        st.markdown('<div class="docket-rule"></div>', unsafe_allow_html=True)
+        analyse_clicked = st.button(
+            "Analyse",
+            type="primary",
+            width="stretch",
+            help="Read the artwork, work out every change, and draft the brief.",
         )
-        st.session_state["approved_reflow"] = st.checkbox(
-            "Designers may re-flow the layout after a removal",
-            value=False,
-            help=(
-                "Changes removal wording from 'Remove' to "
-                "'Remove (leave no gap; re-flow layout as needed)'."
-            ),
+        st.markdown(
+            '<div class="docket-note">About five model calls, 30-90 seconds.</div>',
+            unsafe_allow_html=True,
         )
+
+        # ---- the spec: real settings, out of the way until wanted -----------
+        with st.expander("Brief settings"):
+            change_count = st.number_input(
+                "Changes stated in the task brief",
+                min_value=0,
+                max_value=20,
+                value=3,
+                help=(
+                    "The problem statement says 'three changes'. The assistant "
+                    "compares this with what the email actually contains and asks "
+                    "you to confirm the grouping."
+                ),
+            )
+            st.session_state["approved_reflow"] = st.checkbox(
+                "Designers may re-flow the layout after a removal",
+                value=False,
+                help=(
+                    "Changes removal wording from 'Remove' to "
+                    "'Remove (leave no gap; re-flow layout as needed)'."
+                ),
+            )
 
         with st.expander("Run configuration"):
             st.json(SETTINGS.describe())
 
-        st.divider()
-        analyse_clicked = st.button("Analyse", type="primary", width="stretch")
         if st.button("Start over", width="stretch"):
             reset()
             st.rerun()
@@ -866,6 +959,71 @@ div[data-testid="stTextArea"] textarea {
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
     font-size: 0.82rem; line-height: 1.5;
 }
+
+/* --- The sidebar as a job bag -------------------------------------------
+   Print production hands work over as a docket: the artwork, the request and
+   the spec for one job. The sidebar holds exactly that, so it is labelled and
+   ruled like one rather than styled as a settings panel. */
+.docket-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 0.5rem; padding-bottom: 0.45rem; margin-bottom: 0.9rem;
+    border-bottom: 2px solid currentColor;
+}
+.docket-title {
+    font-weight: 700; font-size: 1.05rem; letter-spacing: -0.015em;
+}
+.docket-sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.66rem; opacity: 0.6; text-align: right;
+}
+
+.step {
+    display: flex; align-items: center; gap: 0.5rem;
+    margin: 0.15rem 0 0.1rem; flex-wrap: wrap;
+}
+.step-no {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.15rem; height: 1.15rem; flex: 0 0 auto;
+    border: 1px solid currentColor; border-radius: 50%;
+    font-family: 'IBM Plex Mono', monospace; font-size: 0.66rem;
+    opacity: 0.75;
+}
+.step-label { font-weight: 600; font-size: 0.88rem; }
+.step .mark { margin-left: auto; margin-right: 0; }
+
+.docket-rule {
+    height: 0; border-top: 1px solid var(--rule);
+    margin: 1.1rem 0 0.9rem;
+}
+.docket-note {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.66rem; opacity: 0.55;
+    text-align: center; margin: 0.35rem 0 0.2rem;
+}
+
+/* The stock dropzone is a tall dashed slab that dominates a narrow sidebar. */
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
+    padding: 0.55rem 0.7rem;
+    min-height: 0;
+    border-radius: 3px;
+}
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] {
+    font-size: 0.7rem;
+}
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] span,
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] small {
+    font-size: 0.66rem; opacity: 0.65;
+}
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] svg {
+    width: 1rem; height: 1rem;
+}
+section[data-testid="stSidebar"] textarea {
+    font-size: 0.76rem; line-height: 1.45;
+}
+section[data-testid="stSidebar"] .stCaption, section[data-testid="stSidebar"] small {
+    font-family: 'IBM Plex Mono', monospace; font-size: 0.66rem;
+}
+section[data-testid="stSidebar"] details summary { font-size: 0.85rem; }
 
 /* --- Chrome --------------------------------------------------------------*/
 div[data-testid="stToastContainer"] {

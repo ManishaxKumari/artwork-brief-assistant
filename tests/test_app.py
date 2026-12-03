@@ -229,3 +229,43 @@ class TestToastQueue:
     def test_the_queue_is_emptied_once_shown(self, app):
         [b for b in app.button if b.label == "Accept"][0].click().run()
         assert not app.session_state.get("_toasts")
+
+
+class TestSidebar:
+    """The sidebar is the job bag: the artwork, the request, and the spec.
+
+    These assert the parts that are easy to break silently - a status mark
+    that stops reflecting what is loaded, or a step label that drifts away
+    from the input it heads.
+    """
+
+    def test_the_docket_header_is_present(self, app):
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "Job bag" in markdown
+        assert "artwork + change request" in markdown
+
+    def test_both_input_steps_are_numbered_and_labelled(self, app):
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "Pack artwork" in markdown
+        assert "Change request" in markdown
+        assert 'class="step-no"' in markdown
+
+    def test_the_request_step_reports_the_loaded_email(self, app):
+        """The sample email is on by default, so the mark should count it."""
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "words" in markdown
+        assert "sample Berry Crunch email" in " ".join(c.value for c in app.caption)
+
+    def test_a_missing_artwork_is_marked_rather_than_left_blank(self, app):
+        """Nothing is uploaded in a test run, so step 1 must say so."""
+        markdown = " ".join(block.value for block in app.markdown)
+        assert "none yet" in markdown
+
+    def test_analyse_sits_in_the_sidebar_with_the_settings_collapsed(self, app):
+        labels = [button.label for button in app.sidebar.button]
+        assert "Analyse" in labels
+        assert "Start over" in labels
+        # The settings live behind expanders, not loose in the panel.
+        assert "Changes stated in the task brief" not in " ".join(
+            block.value for block in app.markdown
+        )

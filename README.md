@@ -265,6 +265,10 @@ mentioned, **yellow** for anything still unresolved. That distinction is the
 point of the tool, so it gets the loudest colour and everything else stays in
 key.
 
+The sidebar is the job bag - the artwork, the change request and the spec for
+one job, which is how print production hands work over - with a status mark on
+each input so you can see what is loaded without reading the widgets.
+
 Progress is drawn as a press colour-control strip: one patch per brief row,
 inked in as each is signed off and tinted by its provenance, so progress and
 where the work came from read at once.
@@ -290,7 +294,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-296 tests, and **they all run with no API key and no network**: every stage
+301 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -394,7 +398,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          296 tests, all runnable without an API key
+tests/                          301 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
