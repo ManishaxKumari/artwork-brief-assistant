@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
@@ -98,6 +99,9 @@ def _barcode(c: canvas.Canvas, x: float, y: float, w: float, h: float) -> None:
 
 
 def build(path: Path = OUT) -> Path:
+    # Reproducible: without this the file differs on every run (creation date
+    # and a random document id), so the committed artwork churns in git.
+    rl_config.invariant = 1
     path.parent.mkdir(parents=True, exist_ok=True)
     width, height = landscape(A4)
     c = canvas.Canvas(str(path), pagesize=landscape(A4))

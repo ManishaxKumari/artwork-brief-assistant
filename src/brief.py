@@ -371,6 +371,7 @@ def export_docx(brief: Brief, path: str | Path | None = None) -> Path:
 
 def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
     """A clean PDF brief, landscape so the six columns fit."""
+    from reportlab import rl_config
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -385,6 +386,13 @@ def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
     )
 
     path = Path(path) if path else _out_dir() / "revision_brief.pdf"
+
+    # Byte-for-byte reproducible output. By default reportlab stamps a creation
+    # date and a random document id, so regenerating an unchanged brief
+    # produces a different file every time - which makes the committed sample
+    # churn in git and collide on every pull.
+    rl_config.invariant = 1
+
     styles = getSampleStyleSheet()
     cell_style = ParagraphStyle(
         "cell", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=0
@@ -401,6 +409,7 @@ def export_pdf(brief: Brief, path: str | Path | None = None) -> Path:
         topMargin=12 * mm,
         bottomMargin=12 * mm,
         title="Artwork Revision Brief",
+        invariant=1,
     )
 
     story: list[Any] = [

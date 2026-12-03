@@ -295,3 +295,40 @@ class TestReproducibleDate:
 
         assert SAMPLE_DATE
         assert SAMPLE_DATE[:2] == "20"
+
+
+class TestReproducibleExports:
+    """Regenerating an unchanged brief must produce identical bytes.
+
+    reportlab stamps a creation date and a random document id by default, so
+    the committed sample PDF changed on every run - showing up as a modified
+    file in git and colliding on every pull. The exports run in invariant
+    mode instead.
+
+    Only checked within one environment: a different reportlab version may
+    lay bytes out differently, which is why CI compares the text formats
+    rather than these.
+    """
+
+    def test_the_pdf_is_byte_identical_across_runs(self, brief, tmp_path):
+        import hashlib
+
+        first = export_pdf(brief, tmp_path / "a.pdf").read_bytes()
+        second = export_pdf(brief, tmp_path / "b.pdf").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
+
+    def test_the_docx_is_byte_identical_across_runs(self, brief, tmp_path):
+        import hashlib
+
+        first = export_docx(brief, tmp_path / "a.docx").read_bytes()
+        second = export_docx(brief, tmp_path / "b.docx").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
+
+    def test_the_generated_artwork_is_byte_identical_across_runs(self, tmp_path):
+        import hashlib
+
+        from tools.make_example_artwork import build
+
+        first = build(tmp_path / "a.pdf").read_bytes()
+        second = build(tmp_path / "b.pdf").read_bytes()
+        assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()

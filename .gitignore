@@ -16,6 +16,10 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# --- diagnostic output ---
+# `python -m src.config > check.txt` is for reading, not for keeping.
+check.txt
+
 # --- generated artefacts ---
 outputs/*
 !outputs/.gitkeep
