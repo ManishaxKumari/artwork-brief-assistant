@@ -43,6 +43,10 @@ PROVIDER_KEYS = {
 
 PROVIDERS = tuple(PROVIDER_KEYS)
 
+# Gemini families that have been retired. Calling one returns a 404 that names
+# no cause, so it is worth catching before the request is ever sent.
+_RETIRED_GEMINI_PREFIXES = ("gemini-1.", "gemini-2.")
+
 # The SDK each provider needs: import name -> pip package. Neither is a hard
 # dependency of the other, so a Claude-only install must still work and vice
 # versa - which means "is it installed?" is a real question the doctor must ask.
@@ -50,6 +54,46 @@ PROVIDER_SDKS = {
     "anthropic": ("anthropic", "anthropic"),
     "gemini": ("google.genai", "google-genai"),
 }
+
+
+def _resolve_model(provider: str, requested: str) -> tuple[str, str]:
+    """Decide which model to use, ignoring an id that cannot possibly work.
+
+    A retired model family, or an id belonging to the other provider, is never
+    an intentional choice - it is a stale .env or a copy-paste from an old
+    tutorial, and honouring it only produces a 404 the user has to decode. So
+    those fall back to the provider's default, and the reason is reported
+    everywhere the model is shown.
+
+    An id that is merely UNRECOGNISED is honoured as written: new models appear
+    constantly, and refusing to pass one through would break the project every
+    time Google ships something.
+    """
+    default = DEFAULT_MODELS[provider]
+    if not requested:
+        return default, ""
+
+    model = requested.lower()
+
+    if provider == "gemini":
+        if model.startswith("claude"):
+            return default, (
+                f"MODEL_ID={requested!r} is an Anthropic model but LLM_PROVIDER=gemini, "
+                f"so {default!r} is being used instead."
+            )
+        if model.startswith(_RETIRED_GEMINI_PREFIXES):
+            return default, (
+                f"MODEL_ID={requested!r} is a retired Gemini family that no longer "
+                f"exists, so {default!r} is being used instead."
+            )
+
+    if provider == "anthropic" and model.startswith("gemini"):
+        return default, (
+            f"MODEL_ID={requested!r} is a Gemini model but LLM_PROVIDER=anthropic, "
+            f"so {default!r} is being used instead."
+        )
+
+    return requested, ""
 
 
 class MissingAPIKey(RuntimeError):
@@ -71,6 +115,8 @@ class Settings:
     enable_cache: bool
     cache_dir: Path
     repo_root: Path
+    # Defaulted, so it must come last in the field order.
+    model_override_reason: str = ""
 
     @classmethod
     def load(cls) -> "Settings":
@@ -81,10 +127,13 @@ class Settings:
                 f"Use one of: {', '.join(PROVIDERS)}."
             )
         # An explicit MODEL_ID wins; otherwise take the provider's default.
-        model_id = os.environ.get("MODEL_ID", "").strip() or DEFAULT_MODELS[provider]
+        model_id, override_reason = _resolve_model(
+            provider, os.environ.get("MODEL_ID", "").strip()
+        )
         return cls(
             provider=provider,
             model_id=model_id,
+            model_override_reason=override_reason,
             temperature=float(os.environ.get("TEMPERATURE", "0")),
             max_pages=int(os.environ.get("MAX_PAGES", "8")),
             max_image_px=int(os.environ.get("MAX_IMAGE_PX", "2000")),
@@ -99,6 +148,11 @@ class Settings:
         return {
             "provider": self.provider,
             "model_id": self.model_id,
+            **(
+                {"model_note": self.model_override_reason}
+                if self.model_override_reason
+                else {}
+            ),
             "temperature": self.temperature,
             "max_pages": self.max_pages,
             "max_image_px": self.max_image_px,
@@ -106,11 +160,6 @@ class Settings:
             "cache": "on" if self.enable_cache else "off",
             "api_key": "set" if has_api_key() else "MISSING",
         }
-
-
-# Gemini families that have been retired. Calling one returns a 404 that names
-# no cause, so it is worth catching before the request is ever sent.
-_RETIRED_GEMINI_PREFIXES = ("gemini-1.", "gemini-2.")
 
 
 def check_model(provider: str, model_id: str) -> tuple[bool, str]:
@@ -333,10 +382,16 @@ def diagnose() -> list[str]:
 
     lines.append(f"  provider in use  : {settings.provider}")
     explicit_model = bool(os.environ.get("MODEL_ID", "").strip())
-    lines.append(
-        f"  model            : {settings.model_id}"
-        + ("  (set by MODEL_ID)" if explicit_model else "  (provider default)")
-    )
+    if settings.model_override_reason:
+        label = "  (MODEL_ID ignored - see note)"
+    elif explicit_model:
+        label = "  (set by MODEL_ID)"
+    else:
+        label = "  (provider default)"
+    lines.append(f"  model            : {settings.model_id}{label}")
+    if settings.model_override_reason:
+        lines.append(f"                     NOTE: {settings.model_override_reason}")
+        lines.append("                     Remove the MODEL_ID line from .env to silence this.")
     model_ok, model_note = check_model(settings.provider, settings.model_id)
     if not model_ok:
         lines.append(f"                     PROBLEM: {model_note}")

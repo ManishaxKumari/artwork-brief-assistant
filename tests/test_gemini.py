@@ -676,15 +676,19 @@ class TestConfigDoctor:
         ok, note = check_model(provider, model_id)
         assert ok is True, note
 
-    def test_the_doctor_blocks_ready_on_a_bad_model_id(self, monkeypatch):
+    def test_the_doctor_explains_a_bad_model_id_but_does_not_block(self, monkeypatch):
+        """Superseded behaviour: a bad id used to make the doctor say NOT READY
+        and leave the user to edit .env. It now falls back to the provider
+        default and explains why, so the user is unblocked either way."""
         import src.config as config
 
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("GEMINI_API_KEY", "a-key")
         monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
         report = "\n".join(config.diagnose())
-        assert "RESULT: NOT READY - the model id is wrong." in report
-        assert "set by MODEL_ID" in report
+        assert "RESULT: READY" in report
+        assert "MODEL_ID ignored" in report
+        assert "gemini-3.8-flash" in report
 
     def test_the_doctor_says_whether_the_model_was_chosen_or_defaulted(self, monkeypatch):
         import src.config as config
@@ -723,3 +727,81 @@ class TestGeminiErrorHints:
         from src.llm import _gemini_error_hint
 
         assert _gemini_error_hint(Exception("something odd happened"), "m") == ""
+
+
+class TestModelFallback:
+    """An impossible model id falls back instead of 404-ing the user.
+
+    A retired family or another provider's id is never an intentional choice -
+    it is a stale .env or an old tutorial. Honouring it only produces a 404 the
+    user then has to decode, so it is ignored and the reason is reported.
+    """
+
+    def test_a_retired_gemini_family_falls_back_to_the_default(self, monkeypatch):
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
+        settings = Settings.load()
+        assert settings.model_id == "gemini-3.8-flash"
+        assert "retired" in settings.model_override_reason
+
+    def test_a_claude_id_under_gemini_falls_back(self, monkeypatch):
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("MODEL_ID", "claude-sonnet-5-5")
+        settings = Settings.load()
+        assert settings.model_id == "gemini-3.8-flash"
+        assert "Anthropic model" in settings.model_override_reason
+
+    def test_a_gemini_id_under_anthropic_falls_back(self, monkeypatch):
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+        monkeypatch.setenv("MODEL_ID", "gemini-3.8-flash")
+        settings = Settings.load()
+        assert settings.model_id == "claude-sonnet-5-5"
+        assert "Gemini model" in settings.model_override_reason
+
+    def test_an_unrecognised_model_id_is_still_honoured(self, monkeypatch):
+        """New models ship constantly. Refusing an id just because this project
+        has not heard of it would break the day Google releases anything."""
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("MODEL_ID", "gemini-5-plutonium-ultra")
+        settings = Settings.load()
+        assert settings.model_id == "gemini-5-plutonium-ultra"
+        assert settings.model_override_reason == ""
+
+    def test_a_valid_current_id_is_honoured_without_a_note(self, monkeypatch):
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("MODEL_ID", "gemini-3.5-flash-lite")
+        settings = Settings.load()
+        assert settings.model_id == "gemini-3.5-flash-lite"
+        assert settings.model_override_reason == ""
+
+    def test_the_doctor_still_says_ready_after_falling_back(self, monkeypatch):
+        """The whole point: the user is unblocked without editing a file."""
+        import src.config as config
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "a-key")
+        monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
+        report = "\n".join(config.diagnose())
+        assert "RESULT: READY" in report
+        assert "MODEL_ID ignored" in report
+        assert "retired" in report
+
+    def test_the_override_reason_appears_in_the_safe_config_summary(self, monkeypatch):
+        from src.config import Settings
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
+        monkeypatch.setenv("GEMINI_API_KEY", "secret-value")
+        described = Settings.load().describe()
+        assert "model_note" in described
+        assert "secret-value" not in str(described)
