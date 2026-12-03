@@ -373,6 +373,9 @@ class RowCheck(BaseModel):
     approximate: bool = Field(
         False, description="True when the new value only matched loosely, not word for word"
     )
+    moved: bool = Field(
+        False, description="True when the new value is printed, but not where the old value was"
+    )
 
 
 class ProtectCheck(BaseModel):

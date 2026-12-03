@@ -379,3 +379,45 @@ class TestUnrequestedChanges:
 
     def test_a_flat_revision_is_not_compared(self):
         assert check_revision(self.brief, self.original, flat_image()).unrequested == []
+
+
+# --------------------------------------------------------------------------
+# #3 Where the text is, not just what it says
+# --------------------------------------------------------------------------
+
+
+class TestPosition:
+    # Line 0 is the front net weight, line 3 the nutrition header, far below.
+    original = make_artwork("NET WT 480 g", "HIGH IN FIBRE", "NUTRITION", "per pack (480 g)")
+
+    def test_a_new_value_found_only_inside_another_rows_change_is_missed(self):
+        # The agency fixed the header but not the front: "600 g" now appears,
+        # but only inside "per pack (600 g)". The front row is missed.
+        revised = make_artwork("NET WT 480 g", "HIGH IN FIBRE", "NUTRITION", "per pack (600 g)")
+        check = check_row(make_row("NET WT 480 g", "600 g"), self.original, revised)
+        assert check.verdict == "missed"
+        assert "printed elsewhere on the pack, but not where the old value was" in check.evidence
+
+    def test_the_same_change_made_in_place_is_done(self):
+        revised = make_artwork("NET WT 600 g", "HIGH IN FIBRE", "NUTRITION", "per pack (600 g)")
+        check = check_row(make_row("NET WT 480 g", "600 g"), self.original, revised)
+        assert check.verdict == "done" and not check.moved
+
+    def test_a_value_moved_to_another_place_is_done_but_flagged(self):
+        # Old net weight gone from the top; the new one printed at the bottom.
+        revised = make_artwork("", "HIGH IN FIBRE", "NUTRITION", "per pack (480 g)", "NET WT 600 g")
+        check = check_row(make_row("NET WT 480 g", "NET WT 600 g"), self.original, revised)
+        assert check.verdict == "done"
+        assert check.moved is True
+        assert "different place" in check.evidence
+
+    def test_longer_new_text_in_the_same_place_counts_as_in_place(self):
+        original = make_artwork("Start tapping!")
+        revised = make_artwork("Berry good mornings start with a splash of crunch")
+        check = check_row(make_row("Start tapping!", "Berry good mornings start with a splash of crunch"), original, revised)
+        assert check.verdict == "done" and not check.moved
+
+    def test_the_sample_revisions_are_unchanged_by_the_position_rule(self, artwork, revised_good):
+        report = check_revision(sample_brief(), artwork, revised_good)
+        assert not any(c.moved for c in report.rows)
+        assert report.problems() == []

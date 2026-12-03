@@ -157,6 +157,23 @@ def _allows_loose_match(new_value: str) -> bool:
     return len(new_value.split()) >= LOOSE_MATCH_MIN_WORDS
 
 
+# How far (PDF points) new text may sit from where the old text was and still
+# count as "in the same place". Small: a few points of re-set type, not a panel away.
+NEAR_MARGIN = 6.0
+
+
+def _near(a: TextHit, b: TextHit, margin: float = NEAR_MARGIN) -> bool:
+    """True when two hits are on the same page and their boxes touch (within `margin`)."""
+    if a.page != b.page:
+        return False
+    return (
+        a.bbox[0] <= b.bbox[2] + margin
+        and b.bbox[0] <= a.bbox[2] + margin
+        and a.bbox[1] <= b.bbox[3] + margin
+        and b.bbox[1] <= a.bbox[3] + margin
+    )
+
+
 def _short(text: str, limit: int = 60) -> str:
     """Quote a value in an evidence sentence without letting it run on."""
     text = " ".join(text.split())
@@ -194,7 +211,9 @@ def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
         )
     if not revised.has_live_text:
         return RowCheck(**base, verdict="check_by_eye", evidence=NO_TEXT_LAYER)
-    if not find_text(row.current_value, original):
+    # Where the old value sat on the original: the new value belongs there.
+    original_spots = find_text(row.current_value, original)
+    if not original_spots:
         return RowCheck(**base, verdict="check_by_eye", evidence=NOT_TEXT_ON_ORIGINAL)
 
     old_hits = find_text(row.current_value, revised)
@@ -216,6 +235,9 @@ def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
     # Only text the revision ADDED counts: if "600 g" was already printed
     # somewhere on the original, finding it again proves nothing.
     new_present = len(new_hits) > len(find_text(row.new_value, original))
+    # ...and it should be printed where the old value was. A "600 g" found
+    # inside "per pack (600 g)" says nothing about the front net weight.
+    in_place = [h for h in new_hits if any(_near(h, spot) for spot in original_spots)]
     approximate = False
     if not new_hits and _allows_loose_match(new) and value_is_grounded(
         row.new_value, revised.extracted_text()
@@ -234,7 +256,23 @@ def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
 
     new_quoted = f'"{_short(row.new_value)}"'
     loose = " (approximate match, not word for word)" if approximate else ""
-    if new_present and not old_present:
+    # Printed, but not where the old value was (an approximate match has no position).
+    moved = new_present and not approximate and not in_place
+    if moved and old_present:
+        # The old value is still in its place; the new one only turns up
+        # elsewhere - most likely as part of a different row's change.
+        verdict, evidence = (
+            "missed",
+            f"{old_quoted} is still printed ({_pages(old_hits)}). {new_quoted} is printed "
+            "elsewhere on the pack, but not where the old value was.",
+        )
+    elif moved:
+        verdict, evidence = (
+            "done",
+            f"{new_quoted} is printed and {old_quoted} is gone - but the new value is in a "
+            "different place from the old one. Check the position by eye.",
+        )
+    elif new_present and not old_present:
         verdict, evidence = "done", f"{new_quoted} is printed{loose} and {old_quoted} is gone."
     elif new_present and old_present:
         verdict, evidence = (
@@ -261,6 +299,7 @@ def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
         old_value_hits=leftovers,
         new_value_hits=new_hits,
         approximate=approximate,
+        moved=moved,
     )
 
 
