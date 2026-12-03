@@ -177,7 +177,7 @@ entirely in `src/llm.py`.
 |---|---|---|
 | Cost | Free tier, not a trial, does not expire | No free tier; needs prepaid credit |
 | Get a key | [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys), no card | [console.anthropic.com](https://console.anthropic.com) |
-| Default model | `gemini-3.8-flash` | `claude-sonnet-5-5` |
+| Default model | `gemini-3.5-flash-lite` | `claude-sonnet-5-5` |
 | Structured output | `response_format` constrains decoding to the JSON Schema | Forced tool call |
 | Vision | Yes (needed to read the artwork) | Yes |
 
@@ -216,12 +216,29 @@ often, so if you set one, copy it from
 printed, logged or committed — `Settings.describe()` reports only whether a key
 is present.
 
-#### Two things to know about the free tier
+#### Three things to know about the free tier
 
-- **Rate limits.** The free tier allows a limited number of requests per minute,
-  and the artwork stage makes two calls per page. A multi-page pack can
-  legitimately hit a 429; `src/llm.py` detects that and waits for the quota
-  window rather than giving up. Lowering `MAX_PAGES` reduces the number of calls.
+- **The daily quota is the real budget, and it is per model.** One analysis
+  costs about five calls: one for the email, two for the artwork (the two-pass
+  read), one for impact, one for conflicts — plus two more per extra artwork
+  page. Free-tier allowances differ sharply between models:
+
+  | Model | Requests/minute | Requests/day | Analyses/day |
+  |---|---|---|---|
+  | `gemini-3.5-flash-lite` *(default)* | 15 | ~500 | ~100 |
+  | `gemini-3.8-flash` | 5 | ~20 | ~4 |
+
+  That is why the default is Flash-Lite, not Flash. Both read images and both
+  honour `response_format`, which is all this project needs. Quotas are per
+  model, so if one is exhausted, switching `MODEL_ID` gives a fresh allowance
+  immediately. They reset at midnight Pacific.
+
+- **Per-minute and per-day limits are handled differently.** A per-minute 429
+  is retried after a wait. A *daily* one is not retried at all: a failed
+  request still counts against the allowance, so retrying would spend more of a
+  quota that will not reset for hours. The error says which it is and what to
+  do.
+
 - **Temperature is ignored.** Gemini 3.6+ and Gemini 4 ignore `temperature` and
   return deprecation warnings, so the Gemini path does not send it. Determinism
   does not depend on it: rows are always sorted by page, panel, region then
@@ -249,7 +266,7 @@ python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs 
 python -m pytest
 ```
 
-266 tests, and **they all run with no API key and no network**: every stage
+276 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -353,7 +370,7 @@ src/
 tools/
   make_example_artwork.py       Generates the stand-in pack artwork
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          266 tests, all runnable without an API key
+tests/                          276 tests, all runnable without an API key
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key
 ```

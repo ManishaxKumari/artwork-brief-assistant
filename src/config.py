@@ -31,7 +31,13 @@ _NEAR_MISS_NAMES = (".env.txt", ".env.env", "env", "env.txt", ".ENV", ".env.loca
 # Claude model id pointed at Gemini (or the reverse).
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5-5",
-    "gemini": "gemini-3.8-flash",
+    # Flash-Lite, not Flash. On the free tier the daily allowance is per model,
+    # and Flash-Lite's is 500 requests a day against Flash's 20 - and one run of
+    # this pipeline costs about five calls (email, two artwork passes, impact,
+    # conflicts). Flash gives roughly four runs a day; Flash-Lite gives a
+    # hundred. Both read images and both honour response_format, which is all
+    # this project needs.
+    "gemini": "gemini-3.5-flash-lite",
 }
 DEFAULT_MODEL = DEFAULT_MODELS["anthropic"]
 

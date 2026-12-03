@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import random
 import time
 from pathlib import Path
@@ -288,6 +289,22 @@ def _gemini_is_rate_limit(exc: Exception) -> bool:
     return "429" in text or "resource_exhausted" in text or "rate limit" in text
 
 
+def _gemini_is_daily_quota(exc: Exception) -> bool:
+    """Is this a DAILY quota, rather than a per-minute one?
+
+    The distinction decides whether retrying is sensible or harmful. A
+    per-minute limit clears in under a minute, so waiting is right. A daily one
+    does not clear until the quota resets - and because a failed request still
+    counts, retrying four times burns four more of an allowance that may only
+    be twenty a day.
+    """
+    text = str(exc).lower()
+    if "per day" in text or "requests per day" in text or "rpd" in text:
+        return True
+    # "Please retry in 22h37m52s" - anything measured in hours is a daily cap.
+    return bool(re.search(r"retry in\s*\d+\s*h", text))
+
+
 def _gemini_is_retryable(exc: Exception) -> bool:
     """Retry rate limits and server errors; fail fast on a bad request.
 
@@ -295,6 +312,8 @@ def _gemini_is_retryable(exc: Exception) -> bool:
     allowance and the artwork stage makes two calls per page, so a multi-page
     pack will legitimately hit 429 and must wait rather than give up.
     """
+    if _gemini_is_daily_quota(exc):
+        return False  # Retrying only spends more of an exhausted daily quota.
     if _gemini_is_rate_limit(exc):
         return True
     code = _gemini_status_code(exc)
@@ -366,11 +385,14 @@ def _call_gemini_with_retries(request: dict[str, Any], tool_name: str) -> dict[s
             time.sleep(_gemini_retry_delay(attempt, _gemini_is_rate_limit(exc)))
 
     hint = ""
-    if last_error is not None and _gemini_is_rate_limit(last_error):
-        hint = (
-            " This looks like the free-tier rate limit. Wait a minute and retry, "
-            "or use a smaller artwork (fewer pages means fewer calls)."
-        )
+    if last_error is not None:
+        hint = _gemini_error_hint(last_error, payload["model"])
+        if not hint and _gemini_is_rate_limit(last_error):
+            hint = (
+                " This looks like the free tier's per-minute rate limit. Wait a "
+                "minute and retry, or use a smaller artwork (fewer pages means "
+                "fewer calls)."
+            )
     raise LLMError(
         f"{tool_name}: Gemini did not respond after {MAX_ATTEMPTS} attempts "
         f"({type(last_error).__name__}: {last_error}).{hint}"
@@ -380,6 +402,29 @@ def _call_gemini_with_retries(request: dict[str, Any], tool_name: str) -> dict[s
 def _gemini_error_hint(exc: Exception, model: str) -> str:
     """Turn a bare API error into something the user can act on."""
     text = str(exc).lower()
+
+    if _gemini_is_daily_quota(exc):
+        lite = "gemini-3.5-flash-lite"
+        # The model that actually failed, not whatever the settings now say -
+        # they can differ, and naming the wrong one makes the advice nonsense.
+        current = model or SETTINGS.model_id
+        if "lite" in current.lower():
+            return (
+                f"\n\nThe free tier's DAILY quota for {current} is used up; it resets "
+                f"at midnight Pacific. Nothing will make it retry sooner. Meanwhile "
+                f"`python -m tools.make_sample_output` reproduces the full brief with "
+                f"no API calls at all."
+            )
+        return (
+            f"\n\nThis is the free tier's DAILY quota for {current}, not a per-minute "
+            f"one - it resets at midnight Pacific, so retrying now cannot help.\n"
+            f"The allowance is per model, so switching gets you a fresh one "
+            f"immediately: put MODEL_ID={lite} in .env and restart. It allows about "
+            f"500 requests a day against {current}'s 20, and one analysis costs "
+            f"roughly five.\n"
+            f"With no API calls at all, `python -m tools.make_sample_output` still "
+            f"produces the full brief."
+        )
 
     if "not found" in text or "not_found" in text or "404" in text:
         return (

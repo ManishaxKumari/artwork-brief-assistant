@@ -16,7 +16,14 @@ import pytest
 from pydantic import BaseModel
 
 from src import llm
-from src.config import PROVIDER_KEYS, MissingAPIKey, Settings, UnknownProvider, require_api_key
+from src.config import (
+    DEFAULT_MODELS,
+    PROVIDER_KEYS,
+    MissingAPIKey,
+    Settings,
+    UnknownProvider,
+    require_api_key,
+)
 from src.llm import (
     LLMError,
     _anthropic_blocks_to_gemini_input,
@@ -45,13 +52,13 @@ class TestProviderSettings:
         monkeypatch.delenv("MODEL_ID", raising=False)
         settings = Settings.load()
         assert settings.provider == "gemini"
-        assert settings.model_id == "gemini-3.8-flash"
+        assert settings.model_id == DEFAULT_MODELS["gemini"]
 
     def test_anthropic_remains_the_default_provider(self, monkeypatch):
         monkeypatch.delenv("LLM_PROVIDER", raising=False)
         monkeypatch.delenv("MODEL_ID", raising=False)
         assert Settings.load().provider == "anthropic"
-        assert Settings.load().model_id == "claude-sonnet-5-5"
+        assert Settings.load().model_id == DEFAULT_MODELS["anthropic"]
 
     def test_an_explicit_model_id_overrides_the_default(self, monkeypatch):
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
@@ -307,9 +314,10 @@ class TestForcedToolCallViaGemini:
         assert calls["count"] == 2
 
     def test_a_persistent_rate_limit_explains_the_free_tier(self, monkeypatch):
+        """A per-MINUTE limit: retried, and the give-up message says to wait."""
         rate_limited = type("E", (Exception,), {"code": 429})()
         self._install_stub(monkeypatch, [rate_limited])
-        with pytest.raises(LLMError, match="free-tier rate limit"):
+        with pytest.raises(LLMError, match="per-minute rate limit"):
             forced_tool_call(
                 system="s", content="c", schema_model=Thing, tool_name="report_thing"
             )
@@ -640,10 +648,12 @@ class TestConfigDoctor:
         """These return a bare 404 that names no cause. Catch them locally."""
         from src.config import check_model
 
+        from src.config import DEFAULT_MODELS
+
         ok, note = check_model("gemini", model_id)
         assert ok is False
         assert "retired" in note
-        assert "gemini-3.8-flash" in note
+        assert DEFAULT_MODELS["gemini"] in note
 
     def test_a_claude_model_id_under_gemini_is_caught(self):
         """Switching LLM_PROVIDER but leaving MODEL_ID behind."""
@@ -688,7 +698,7 @@ class TestConfigDoctor:
         report = "\n".join(config.diagnose())
         assert "RESULT: READY" in report
         assert "MODEL_ID ignored" in report
-        assert "gemini-3.8-flash" in report
+        assert config.DEFAULT_MODELS["gemini"] in report
 
     def test_the_doctor_says_whether_the_model_was_chosen_or_defaulted(self, monkeypatch):
         import src.config as config
@@ -738,30 +748,30 @@ class TestModelFallback:
     """
 
     def test_a_retired_gemini_family_falls_back_to_the_default(self, monkeypatch):
-        from src.config import Settings
+        from src.config import DEFAULT_MODELS, Settings
 
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("MODEL_ID", "gemini-1.5-pro")
         settings = Settings.load()
-        assert settings.model_id == "gemini-3.8-flash"
+        assert settings.model_id == DEFAULT_MODELS["gemini"]
         assert "retired" in settings.model_override_reason
 
     def test_a_claude_id_under_gemini_falls_back(self, monkeypatch):
-        from src.config import Settings
+        from src.config import DEFAULT_MODELS, Settings
 
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("MODEL_ID", "claude-sonnet-5-5")
         settings = Settings.load()
-        assert settings.model_id == "gemini-3.8-flash"
+        assert settings.model_id == DEFAULT_MODELS["gemini"]
         assert "Anthropic model" in settings.model_override_reason
 
     def test_a_gemini_id_under_anthropic_falls_back(self, monkeypatch):
-        from src.config import Settings
+        from src.config import DEFAULT_MODELS, Settings
 
         monkeypatch.setenv("LLM_PROVIDER", "anthropic")
         monkeypatch.setenv("MODEL_ID", "gemini-3.8-flash")
         settings = Settings.load()
-        assert settings.model_id == "claude-sonnet-5-5"
+        assert settings.model_id == DEFAULT_MODELS["anthropic"]
         assert "Gemini model" in settings.model_override_reason
 
     def test_an_unrecognised_model_id_is_still_honoured(self, monkeypatch):
@@ -805,3 +815,121 @@ class TestModelFallback:
         described = Settings.load().describe()
         assert "model_note" in described
         assert "secret-value" not in str(described)
+
+
+class TestDailyQuota:
+    """A daily quota must not be retried.
+
+    A failed request still counts against the allowance, so retrying four
+    times spends four more of a budget that may only be twenty a day and will
+    not reset for hours. This is the opposite of the right move for a
+    per-minute limit, which is why the two are told apart.
+    """
+
+    DAILY = (
+        "429 - Rate limit exceeded for model gemini-3.8-flash "
+        "(limit: 20 requests per day on Free Tier). Please retry in 22h37m52s"
+    )
+    PER_MINUTE = "429 RESOURCE_EXHAUSTED: rate limit reached, please retry in 31s"
+
+    def test_a_daily_quota_is_recognised(self):
+        from src.llm import _gemini_is_daily_quota
+
+        assert _gemini_is_daily_quota(Exception(self.DAILY))
+
+    def test_an_hours_long_retry_delay_counts_as_daily(self):
+        from src.llm import _gemini_is_daily_quota
+
+        assert _gemini_is_daily_quota(Exception("429 please retry in 5h02m"))
+
+    def test_a_per_minute_limit_is_not_treated_as_daily(self):
+        from src.llm import _gemini_is_daily_quota
+
+        assert not _gemini_is_daily_quota(Exception(self.PER_MINUTE))
+
+    def test_a_daily_quota_is_never_retried(self):
+        from src.llm import _gemini_is_retryable
+
+        assert _gemini_is_retryable(Exception(self.DAILY)) is False
+
+    def test_a_per_minute_limit_is_still_retried(self):
+        from src.llm import _gemini_is_retryable
+
+        assert _gemini_is_retryable(Exception(self.PER_MINUTE)) is True
+
+    def test_the_advice_names_the_model_that_actually_failed(self):
+        """Not whatever the settings happen to say now - they can differ, and
+        naming the wrong model makes the advice nonsense."""
+        from src.llm import _gemini_error_hint
+
+        hint = _gemini_error_hint(Exception(self.DAILY), "gemini-3.8-flash")
+        assert "gemini-3.8-flash" in hint
+        assert "MODEL_ID=gemini-3.5-flash-lite" in hint
+        assert "midnight Pacific" in hint
+
+    def test_the_advice_does_not_suggest_switching_when_already_on_flash_lite(self):
+        from src.llm import _gemini_error_hint
+
+        hint = _gemini_error_hint(Exception(self.DAILY), "gemini-3.5-flash-lite")
+        assert "MODEL_ID=gemini-3.5-flash-lite" not in hint
+        assert "make_sample_output" in hint
+
+    def test_a_daily_quota_fails_immediately_without_burning_retries(
+        self, monkeypatch
+    ):
+        """End to end: one call attempted, not MAX_ATTEMPTS."""
+        import json
+        from dataclasses import replace
+
+        from src import llm
+
+        monkeypatch.setattr(
+            llm, "SETTINGS", replace(llm.SETTINGS, provider="gemini", enable_cache=False)
+        )
+        monkeypatch.setenv("GEMINI_API_KEY", "k")
+        monkeypatch.setattr(llm.time, "sleep", lambda _s: None)
+
+        calls = {"count": 0}
+
+        class StubInteractions:
+            def create(self, **_body):
+                calls["count"] += 1
+                raise type("E", (Exception,), {"code": 429})(TestDailyQuota.DAILY)
+
+        class StubClient:
+            def __init__(self, **_kw):
+                self.interactions = StubInteractions()
+
+        import sys
+        import types as pytypes
+
+        genai_module = pytypes.ModuleType("google.genai")
+        genai_module.Client = StubClient  # type: ignore[attr-defined]
+        google_module = sys.modules.get("google") or pytypes.ModuleType("google")
+        monkeypatch.setitem(sys.modules, "google", google_module)
+        monkeypatch.setattr(google_module, "genai", genai_module, raising=False)
+        monkeypatch.setitem(sys.modules, "google.genai", genai_module)
+
+        with pytest.raises(llm.LLMError) as exc:
+            forced_tool_call(
+                system="s", content="c", schema_model=Thing, tool_name="report_thing"
+            )
+
+        assert calls["count"] == 1, "a daily quota must not be retried"
+        assert "DAILY quota" in str(exc.value)
+
+
+class TestFreeTierDefault:
+    def test_the_gemini_default_is_the_model_with_the_larger_daily_allowance(self):
+        """Flash allows ~20 requests a day on the free tier, Flash-Lite ~500,
+        and one analysis costs about five calls."""
+        from src.config import DEFAULT_MODELS
+
+        assert DEFAULT_MODELS["gemini"] == "gemini-3.5-flash-lite"
+
+    def test_the_default_is_not_a_retired_family(self):
+        from src.config import DEFAULT_MODELS, check_model
+
+        for provider, model in DEFAULT_MODELS.items():
+            ok, note = check_model(provider, model)
+            assert ok, f"{provider} default is invalid: {note}"
