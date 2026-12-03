@@ -40,6 +40,33 @@ pack**, and refuses to invent the values it cannot derive.
 
 ---
 
+## Pack checks: does the pack add up?
+
+Before any change, the assistant checks that what is printed on the pack
+agrees with itself. Five checks, all plain arithmetic or text matching on the
+PDF's text layer - **no model call, no API key**:
+
+| Check | What it proves |
+|---|---|
+| Barcode check digit | Every printed EAN-8 / UPC-A / EAN-13 / GTIN-14 has a correct GS1 check digit |
+| Ingredient percentages | Declared percentages add up to 100% or less, and never rise down the list (ingredients are declared in descending order of weight) |
+| Net weight, ounces and servings | One net weight everywhere; every ounce figure is its conversion; "About N servings" fits weight / serving size |
+| Nutrition panel arithmetic | Per serving and per pack columns follow from per 100 g, allowing for rounding |
+| Allergen emphasis | Every allergen in the ingredients list is in bold or capitals (words in `src/knowledge/allergens.md`) |
+
+A check **reports** a mismatch with the numbers that prove it; it never
+suggests a corrected value. Every finding becomes an open item in the brief.
+The same checks run on the agency's revision, which is where they earn their
+keep: on the sample "good" revision they find the per-pack nutrition column
+relabelled 600 g but still holding the 480 g figures, and "About 10 servings"
+that no longer fits 600 g.
+
+```bash
+python -m src.checks samples/example_artwork_v2_good.pdf     # no API key needed
+```
+
+---
+
 ## Beyond the brief: checking the agency's revision
 
 The brief is not the end of the job. The agency sends the revised artwork
@@ -327,6 +354,7 @@ Streamlit styling.
 ```bash
 python -m src.ingest    samples/example_artwork.pdf samples/email.txt   # no API key needed
 python -m src.pipeline  samples/example_artwork.pdf samples/email.txt   # needs the API key
+python -m src.checks    samples/example_artwork.pdf                     # pack checks, no API key
 
 # Check a revised artwork against a finished brief - no API key needed.
 # Exit code 1 when anything needs attention, 0 when it matches the brief.
@@ -339,7 +367,7 @@ python -m src.revision samples/sample_output/revision_brief.json     samples/exa
 python -m pytest
 ```
 
-357 tests, and **they all run with no API key and no network**: every stage
+419 tests, and **they all run with no API key and no network**: every stage
 reaches the API through the single function `src/llm.py::forced_tool_call`, which
 the suite replaces with recorded replies from
 `samples/recorded_responses.json`. So the tests exercise the real pipeline —
@@ -439,6 +467,7 @@ src/
   state.py                      Session state, review actions, audit log
   brief.py                      Phase 7 - brief builder and CSV/JSON/DOCX/PDF export
   revision.py                   Revision check: command line and report formatting
+  checks.py                     Pack checks: command line and formatting
   stages/
     email_changes.py            Phase 2
     artwork_inventory.py        Phase 3
@@ -446,12 +475,14 @@ src/
     conflicts.py                Phase 5
     qa.py                       Phase 6
     verify_revision.py          Stage 8 - revised artwork vs brief (no model call)
+    pack_checks.py              Pack checks - does the printed pack add up (no model call)
   knowledge/
     dependencies.md             The packaging dependency checklist (data, not code)
+    allergens.md                Allergen words for the emphasis check (data, not code)
 tools/
   make_example_artwork.py       Generates the stand-in pack and two agency revisions
   make_sample_output.py         Generates samples/sample_output/ with no API key
-tests/                          357 tests, all runnable without an API key
+tests/                          419 tests, all runnable without an API key
   test_app.py                   Review UI, driven through Streamlit's AppTest
 docs/pipeline.md                Stage-by-stage contract
 .github/workflows/tests.yml     CI: the suite on 3.11-3.13, no API key

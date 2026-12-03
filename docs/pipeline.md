@@ -13,6 +13,7 @@ calls the Anthropic SDK except `src/llm.py::forced_tool_call`.
 | 5 Q&A | `src/stages/qa.py` | `apply_answer(state, question_id, answer) -> AnswerResult` | `report_answer_effect` |
 | 6 Brief | `src/brief.py` | `build_brief(state) -> Brief` | — |
 | 7 Review | `app.py` | Streamlit over `SessionState` | — |
+| Pack checks | `src/stages/pack_checks.py` | `run_pack_checks(artwork) -> PackCheckReport` | — (no model call) |
 | 8 Revision check | `src/stages/verify_revision.py` | `check_revision(brief, original, revised) -> RevisionCheckReport` | — (no model call) |
 
 `src/pipeline.py::analyse` runs stages 0–4 and returns a `SessionState`. Stages
@@ -60,6 +61,12 @@ question already covers that row), `merge_questions`, `drop_barcode_questions`.
 **Stage 5** — `apply_answer` sets the row's source to `User answer: Qn`. If the
 model reports `contradicts_email`, nothing is written: the question reopens as a
 conflict with "Follow the email" / "Follow my answer" options.
+
+**Pack checks** — no model call. Run right after ingest on the original, and
+inside `check_revision` on the revision. Each check is one function
+`(Artwork) -> list[PackFinding]` registered in `CHECKS`; a finding states the
+mismatch and its numbers and never a corrected value. `collect_open_items`
+turns each finding into a numbered open item ("Pack check n: ...").
 
 **Stage 8** — no model call: plain text matching on the PDF text layer, through
 `find_text`, which ignores only typography and line breaks, respects word
