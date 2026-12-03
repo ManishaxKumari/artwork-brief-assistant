@@ -176,6 +176,19 @@ def _near(a: TextHit, b: TextHit, margin: float = NEAR_MARGIN) -> bool:
     )
 
 
+def _text_in_place(artwork: Artwork, spots: list[TextHit]) -> list[tuple[str, TextHit]]:
+    """Every span of `artwork` printed where one of `spots` was: (its text, where)."""
+    found = []
+    for page in artwork.pages:
+        for span in page.spans:
+            if not span.text.strip():
+                continue  # an empty span prints nothing
+            hit = TextHit(page=page.number, bbox=span.bbox)
+            if any(_near(hit, spot) for spot in spots):
+                found.append((span.text, hit))
+    return found
+
+
 def _short(text: str, limit: int = 60) -> str:
     """Quote a value in an evidence sentence without letting it run on."""
     text = " ".join(text.split())
@@ -230,6 +243,21 @@ def check_row(row: BriefRow, original: Artwork, revised: Artwork) -> RowCheck:
                 evidence=f"Should be removed, but {old_quoted} is still printed ({_pages(old_hits)}).",
                 old_value_hits=old_hits,
             )
+        # "Leave the area empty" means empty: a DIFFERENT value printed in the
+        # old spot (say, a barcode with the wrong digits) is not done either.
+        if row.pending_item or (new.startswith("leave") and "empty" in new):
+            squatters = _text_in_place(revised, original_spots)
+            if squatters:
+                text, hit = squatters[0]
+                return RowCheck(
+                    **base,
+                    verdict="missed",
+                    evidence=(
+                        f"The area should be left empty, but \"{_short(text)}\" is printed "
+                        f"where {old_quoted} was."
+                    ),
+                    old_value_hits=[hit],
+                )
         return RowCheck(**base, verdict="done", evidence=f"Removed: {old_quoted} is no longer printed.")
 
     # 3. Replacements: is the new value printed, and is the old one gone?
@@ -453,12 +481,45 @@ def _explaining_values(brief: Brief) -> list[list[str]]:
     return [w for w in (_words(v) for v in values) if w]
 
 
+# A run of this many words shared with a brief value excuses those words even
+# in the middle of a chunk. Shorter runs only count at the edges (see below),
+# so a lone "kg" is never excused by "480 g".
+MIN_SHARED_RUN = 3
+
+
 def _explained(chunk: str, values: list[list[str]]) -> bool:
-    """A changed chunk is explained when it sits inside a brief value, or contains one."""
+    """A changed chunk is explained when every word in it is accounted for by the brief.
+
+    A word is accounted for when it is part of a run shared with some brief
+    value, and that run is the whole chunk, the whole value, at least
+    MIN_SHARED_RUN words long, or where the chunk's end meets the value's
+    start (or the reverse). The last case matters when two requested changes
+    sit side by side and the comparison fuses them into one chunk: "a splash
+    of crunch (21.2" is the end of the new marketing line plus the start of
+    the new ounce figure.
+    """
     words = _words(chunk)
     if not words:
         return True  # punctuation only
-    return any(_contains_words(v, words) or _contains_words(words, v) for v in values)
+    covered = [False] * len(words)
+    for value in values:
+        for i in range(len(words)):
+            for j in range(len(value)):
+                run = 0
+                while i + run < len(words) and j + run < len(value) and words[i + run] == value[j + run]:
+                    run += 1
+                if not run:
+                    continue
+                # Chunk end meets value start, or the reverse (two changes fused).
+                at_edges = (i == 0 and j + run == len(value)) or (i + run == len(words) and j == 0)
+                # Both start together, or both end together: "NET WT" opening
+                # both the chunk "NET WT 600 g" and the old value "NET WT 480 g".
+                aligned = run >= 2 and (
+                    (i == 0 and j == 0) or (i + run == len(words) and j + run == len(value))
+                )
+                if run >= MIN_SHARED_RUN or run in (len(words), len(value)) or at_edges or aligned:
+                    covered[i : i + run] = [True] * run
+    return all(covered)
 
 
 CONTEXT_WORDS = 3

@@ -109,3 +109,67 @@ class TestFlatImages:
         assert set(report.counts()) == {"waiting", "check_by_eye"}
         assert report.problems() == [] and report.unrequested == []
         assert report.pictures_compared is False
+
+
+# --------------------------------------------------------------------------
+# Edge cases: one problem each, and a pack where every pack check fails
+# --------------------------------------------------------------------------
+
+
+def _edge(name: str) -> Artwork:
+    from tools.make_edge_artwork import build_edge_cases
+
+    return sample(name, build_edge_cases)
+
+
+def _check(artwork: Artwork, name: str):
+    return check_revision(load_json(SAMPLE_BRIEF), artwork, _edge(name))
+
+
+class TestEdgeCaseRevisions:
+    def test_edits_nobody_asked_for_are_listed(self, artwork):
+        report = _check(artwork, "example_artwork_v2_unrequested.pdf")
+        assert [(c.kind, c.text) for c in report.unrequested] == [
+            ("added", "6"),
+            ("removed", "Best before: see top of pack."),
+        ]
+        # "within 6 weeks" also breaks a protected item.
+        assert problems(report) == {("Text - Store in a cool, dry place. Once opened, reseal...", "changed")}
+
+    def test_a_moved_net_weight_is_done_but_flagged_moved(self, artwork):
+        report = _check(artwork, "example_artwork_v2_moved.pdf")
+        net_weight = next(c for c in report.rows if c.row_id == "R5")
+        assert net_weight.verdict == "done" and net_weight.moved
+        assert report.problems() == [] and report.unrequested == []
+
+    def test_a_wrong_barcode_in_the_empty_area_is_caught_three_ways(self, artwork):
+        report = _check(artwork, "example_artwork_v2_bad_barcode.pdf")
+        assert problems(report) == {("Barcode", "missed")}                     # area not empty
+        assert "Barcode check digit is wrong" in finding_titles(report.pack_checks)
+        assert [(c.kind, c.text) for c in report.unrequested] == [("added", "678909")]
+
+    def test_a_missing_mascot_leaves_three_picture_areas_to_look_at(self, artwork):
+        report = _check(artwork, "example_artwork_v2_no_mascot.pdf")
+        assert len(report.picture_changes) == 3   # honey drop, barcode bars, mascot
+        mascot = next(p for p in report.protected if p.element == "Fish mascot")
+        # Pixels say WHERE something changed, never what: so check by eye, not "unchanged".
+        assert mascot.verdict == "check_by_eye"
+        assert "3 picture area(s) changed" in mascot.evidence
+
+
+class TestEveryPackCheckFails:
+    def test_each_of_the_five_checks_finds_its_problem(self):
+        report = run_pack_checks(_edge("example_artwork_checks_fail.pdf"))
+        assert {f.check for f in report.findings} == {
+            "barcode", "ingredient_percentages", "net_weight", "nutrition", "allergen_emphasis",
+        }
+        titles = finding_titles(report)
+        assert "Ingredient percentages add up to more than 100%" in titles
+        assert "Ingredient percentages are out of order" in titles
+
+    def test_the_findings_carry_their_numbers(self):
+        details = " ".join(f.detail for f in run_pack_checks(_edge("example_artwork_checks_fail.pdf")).findings)
+        assert "129%" in details                       # 58 + 12 + 9 + 6 + 4 + 40
+        assert "480 g is 16.9 oz" in details
+        assert "is 0" in details                       # the right barcode check digit
+        assert '"oat"' in details                      # the plain allergen

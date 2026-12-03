@@ -451,3 +451,47 @@ class TestRounds:
     def test_attention_items_cover_every_kind_of_problem(self, artwork, revised_mistakes):
         keys = attention_items(check_revision(sample_brief(), artwork, revised_mistakes)).keys()
         assert {k.split(":")[0] for k in keys} == {"row", "protected", "pack"}
+
+
+# --------------------------------------------------------------------------
+# Two rule refinements found while building the edge-case samples
+# --------------------------------------------------------------------------
+
+
+class TestLeaveEmpty:
+    original = make_artwork("NET WT 480 g", "5 012345 678900")
+    row = make_row(
+        "5 012345 678900",
+        "Leave barcode area empty (clear box, do not place any code); new code to follow from GS1 team",
+        pending_item=True,
+    )
+
+    def test_a_different_code_in_the_empty_area_is_missed(self):
+        check = check_row(self.row, self.original, make_artwork("NET WT 480 g", "5 012345 678909"))
+        assert check.verdict == "missed"
+        assert "should be left empty" in check.evidence and "678909" in check.evidence
+
+    def test_an_empty_area_is_done(self):
+        check = check_row(self.row, self.original, make_artwork("NET WT 480 g", ""))
+        assert check.verdict == "done"
+
+
+class TestFusedChanges:
+    def test_two_requested_changes_side_by_side_are_not_unrequested(self):
+        brief = Brief(rows=[
+            make_row("Start tapping!", "Berry good mornings start with a splash of crunch", id="R1"),
+            make_row("(16.9 oz)", "21.2 oz", id="R2"),
+        ])
+        original = make_artwork("Start tapping!", "(16.9 oz)", "HIGH IN FIBRE")
+        # Reading order changes, so the diff sees one fused chunk.
+        revised = make_artwork("HIGH IN FIBRE", "Berry good mornings start with a splash of crunch", "(21.2 oz)")
+        assert find_unrequested_changes(brief, original, revised) == []
+
+    def test_a_sneaky_word_inside_a_fused_chunk_is_still_reported(self):
+        brief = Brief(rows=[make_row("(16.9 oz)", "21.2 oz", id="R2")])
+        original = make_artwork("(16.9 oz)", "HIGH IN FIBRE")
+        revised = make_artwork("HIGH IN FIBRE", "(21.2 oz) PREMIUM")
+        changes = find_unrequested_changes(brief, original, revised)
+        # Reported with the chunk it arrived in, so it reads in context.
+        assert len(changes) == 1 and changes[0].kind == "added"
+        assert "PREMIUM" in changes[0].text
