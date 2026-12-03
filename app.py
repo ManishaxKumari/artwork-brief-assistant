@@ -56,7 +56,30 @@ SAMPLE_EMAIL_PATH = SETTINGS.repo_root / "samples" / "email.txt"
 # --------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------
+# Toasts
+# --------------------------------------------------------------------------
+#
+# A toast shown just before st.rerun() is lost: the rerun restarts the script
+# and the message never reaches the browser. So actions QUEUE a toast in
+# session state and the next run flushes it. That is also why feedback
+# survives the rerun a button press causes.
+
+
+def queue_toast(message: str, icon: str = ":material/check_circle:") -> None:
+    """Remember a message to show after the next rerun."""
+    st.session_state.setdefault("_toasts", []).append((message, icon))
+
+
+def flush_toasts() -> None:
+    """Show and clear any queued messages. Called once, early, each run."""
+    for message, icon in st.session_state.pop("_toasts", []):
+        st.toast(message, icon=icon)
+
+
 def init_state() -> None:
+    st.session_state.setdefault("_toasts", [])
+    st.session_state.setdefault("artwork_page", 1)
     st.session_state.setdefault("state", None)
     st.session_state.setdefault("error", None)
     st.session_state.setdefault("finalised", None)
@@ -68,6 +91,8 @@ def init_state() -> None:
 def reset() -> None:
     for key in ("state", "error", "finalised", "selected_row", "continue_with_open"):
         st.session_state[key] = None if key != "continue_with_open" else False
+    st.session_state["artwork_page"] = 1
+    st.session_state["_toasts"] = []
 
 
 # --------------------------------------------------------------------------
@@ -153,8 +178,8 @@ def sidebar() -> tuple[bytes | None, str, str, int, bool]:
             st.json(SETTINGS.describe())
 
         st.divider()
-        analyse_clicked = st.button("Analyse", type="primary", use_container_width=True)
-        if st.button("Start over", use_container_width=True):
+        analyse_clicked = st.button("Analyse", type="primary", width="stretch")
+        if st.button("Start over", width="stretch"):
             reset()
             st.rerun()
 
@@ -223,7 +248,7 @@ def show_inventory(state) -> None:
                 }
                 for e in state.inventory.elements
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -263,11 +288,18 @@ def show_questions(state) -> None:
                 _answer(state, question.id, answer.strip())
             else:
                 st.warning("Type an answer, or choose Skip.")
-        if b.button("Skip - mark 'to be supplied'", key=f"skip_{question.id}"):
+        if b.button("Skip - mark 'to be supplied'", key=f"skip_{question.id}",
+                    width="stretch"):
             skip_question(state, question.id)
+            queue_toast(
+                f"{question.id} skipped - affected rows marked 'to be supplied'",
+                ":material/skip_next:",
+            )
             st.rerun()
-        if c.button("Ask me later", key=f"later_{question.id}"):
+        if c.button("Ask me later", key=f"later_{question.id}",
+                    width="stretch"):
             defer_question(state, question.id)
+            queue_toast(f"{question.id} deferred - listed as an open item", ":material/schedule:")
             st.rerun()
 
     if len(open_questions) > 1:
@@ -286,46 +318,153 @@ def _answer(state, question_id: str, text: str) -> None:
     try:
         result = apply_answer(state, question_id, text)
         if result.contradicts_email:
-            st.warning(
-                f"That answer disagrees with the email: {result.contradiction_note} "
-                f"Nothing was overwritten - please confirm which to follow."
+            queue_toast(
+                f"{question_id}: that answer disagrees with the email - nothing was "
+                f"overwritten. Please confirm which to follow.",
+                ":material/warning:",
+            )
+        else:
+            updated = len(result.row_updates)
+            queue_toast(
+                f"{question_id} answered"
+                + (f" - {updated} row{'s' if updated != 1 else ''} updated" if updated else ""),
+                ":material/check_circle:",
             )
     except Exception as exc:  # noqa: BLE001 - surface a friendly message
-        st.error(f"Could not apply that answer: {exc}")
+        queue_toast(f"Could not apply that answer: {exc}", ":material/error:")
     st.rerun()
 
 
+def locate_on_artwork(state, row) -> None:
+    """Point the artwork pane at a row's element, and always say what happened.
+
+    The old button silently did nothing whenever the element had no
+    coordinates - an illustration, or any element on a flat image - which made
+    it look broken. Now every outcome gets a message.
+    """
+    element = state.inventory.by_id(row.element_id)
+    st.session_state["selected_row"] = row.id
+
+    if element is None:
+        queue_toast(f"{row.id}: no artwork element recorded", ":material/error:")
+        return
+
+    st.session_state["artwork_page"] = element.page
+
+    if element.bbox:
+        queue_toast(
+            f"{row.id} highlighted on page {element.page} - {element.location}",
+            ":material/my_location:",
+        )
+    elif state.artwork and not state.artwork.has_live_text:
+        queue_toast(
+            f"{row.id}: this artwork is a flat image with no text layer, so exact "
+            f"coordinates are not available. Location: {element.location}",
+            ":material/info:",
+        )
+    else:
+        queue_toast(
+            f"{row.id} has no coordinates (it is "
+            f"{'an illustration' if element.kind == 'image' else 'not matched in the text layer'}). "
+            f"Location: {element.location}",
+            ":material/info:",
+        )
+
+
 def show_artwork(state) -> None:
-    """Artwork preview, with the selected row's element highlighted if we can."""
+    """Artwork preview, with the selected row's element boxed in red."""
     if not state.artwork:
         return
-    pages = state.artwork.pages
-    page = pages[0]
-    if len(pages) > 1:
-        labels = [f"Page {p.number}" for p in pages]
-        choice = st.selectbox("Artwork page", labels, label_visibility="collapsed")
-        page = pages[labels.index(choice)]
 
-    image_bytes = base64.b64decode(page.png_base64)
+    pages = state.artwork.pages
+    page_numbers = [p.number for p in pages]
+
+    # A row's "Show on artwork" sets this, so the right page is already shown.
+    wanted = st.session_state.get("artwork_page", 1)
+    if wanted not in page_numbers:
+        wanted = page_numbers[0]
+
+    if len(pages) > 1:
+        wanted = st.selectbox(
+            "Artwork page",
+            page_numbers,
+            index=page_numbers.index(wanted),
+            format_func=lambda n: f"Page {n}",
+            label_visibility="collapsed",
+        )
+        st.session_state["artwork_page"] = wanted
+
+    page = next(p for p in pages if p.number == wanted)
+    image_bytes = _decode_page(page.png_base64)
 
     row_id = st.session_state.get("selected_row")
     row = state.row(row_id) if row_id else None
     element = state.inventory.by_id(row.element_id) if row else None
 
-    if element and element.bbox and page.width_pt and element.page == page.number:
-        image_bytes = _highlight(image_bytes, page, element.bbox)
-        st.caption(f"Highlighted: {element.id} - {element.location}")
+    highlighted = False
+    if (
+        element
+        and element.bbox
+        and element.page == page.number
+        and page.width_pt
+        and page.height_pt
+    ):
+        image_bytes = _highlight_cached(
+            image_bytes, page.width_pt, page.height_pt, tuple(element.bbox)
+        )
+        highlighted = True
 
-    st.image(image_bytes, use_container_width=True)
+    if row is not None:
+        banner, clear = st.columns([4, 1])
+        with banner:
+            if highlighted:
+                st.success(f"**{row.id}** - {row.element}", icon=":material/my_location:")
+            else:
+                st.info(
+                    f"**{row.id}** - {row.element}  \n"
+                    f"No box to draw; location: {row.location}",
+                    icon=":material/info:",
+                )
+        with clear:
+            if st.button("Clear", key="clear_highlight", width="stretch"):
+                st.session_state["selected_row"] = None
+                st.rerun()
+    else:
+        st.caption(
+            "Press **Show on artwork** on any row below to box it here."
+        )
+
+    st.image(image_bytes, width="stretch")
 
 
-def _highlight(image_bytes: bytes, page, bbox: list[float]) -> bytes:
+@st.cache_data(show_spinner=False, max_entries=16)
+def _decode_page(png_base64: str) -> bytes:
+    """Base64 -> PNG bytes, cached.
+
+    Streamlit reruns the whole script on every click, and the artwork is a
+    multi-megabyte image. Decoding it afresh each time is the single biggest
+    cause of the UI feeling sluggish, and the result never changes.
+    """
+    return base64.b64decode(png_base64)
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def _highlight_cached(
+    image_bytes: bytes, width_pt: float, height_pt: float, bbox: tuple[float, ...]
+) -> bytes:
+    """Cached wrapper: the same row highlighted twice costs nothing the second time."""
+    return _highlight_image(image_bytes, width_pt, height_pt, list(bbox))
+
+
+def _highlight_image(
+    image_bytes: bytes, width_pt: float, height_pt: float, bbox: list[float]
+) -> bytes:
     """Draw a box around a bbox given in PDF points, on the rendered PNG."""
     from PIL import Image, ImageDraw
 
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    scale_x = image.width / page.width_pt
-    scale_y = image.height / page.height_pt
+    scale_x = image.width / width_pt
+    scale_y = image.height / height_pt
     box = [
         bbox[0] * scale_x - 4,
         bbox[1] * scale_y - 4,
@@ -358,14 +497,21 @@ def show_review_table(state) -> None:
     }
 
     bulk1, bulk2, _ = st.columns([1, 1, 3])
-    if bulk1.button("Accept all unreviewed"):
+    if bulk1.button("Accept all unreviewed", width="stretch"):
+        count = len(state.unreviewed_rows())
         for row in state.unreviewed_rows():
             state.accept_row(row.id)
+        queue_toast(
+            f"{count} row{'s' if count != 1 else ''} accepted" if count
+            else "Nothing left to review",
+            ":material/done_all:" if count else ":material/info:",
+        )
         st.rerun()
-    if bulk2.button("Clear all decisions"):
+    if bulk2.button("Clear all decisions", width="stretch"):
         for row in state.rows:
             row.status = "pending"
         state.log("user", "reset-review")
+        queue_toast("All decisions cleared", ":material/restart_alt:")
         st.rerun()
 
     for row in state.rows:
@@ -404,23 +550,58 @@ def show_review_table(state) -> None:
                 st.caption(":orange[Needs confirmation - no confirmed new value yet.]")
 
             a, b, c, d = st.columns(4)
-            if a.button("Accept", key=f"acc_{row.id}"):
-                _save_edits(state, row.id)
+            if a.button(
+                "Accept",
+                key=f"acc_{row.id}",
+                type="primary" if row.status == "pending" else "secondary",
+                width="stretch",
+                help="Keep this row in the brief, with any edits above.",
+            ):
+                changed = _save_edits(state, row.id)
                 state.accept_row(row.id)
+                queue_toast(
+                    f"{row.id} accepted" + (" with your edits" if changed else ""),
+                    ":material/check_circle:",
+                )
                 st.rerun()
-            if b.button("Save edits", key=f"sav_{row.id}"):
-                _save_edits(state, row.id)
+            if b.button(
+                "Save edits",
+                key=f"sav_{row.id}",
+                width="stretch",
+                help="Keep your changes without deciding on the row yet.",
+            ):
+                changed = _save_edits(state, row.id)
+                queue_toast(
+                    f"{row.id} saved" if changed else f"{row.id}: nothing changed",
+                    ":material/save:" if changed else ":material/info:",
+                )
                 st.rerun()
-            if c.button("Reject", key=f"rej_{row.id}"):
+            if c.button(
+                "Reject",
+                key=f"rej_{row.id}",
+                width="stretch",
+                help="Drop this row from the brief. It stays in the audit log.",
+            ):
                 state.reject_row(row.id, reason="rejected in review")
+                queue_toast(f"{row.id} rejected - excluded from the brief", ":material/block:")
                 st.rerun()
-            if d.button("Show on artwork", key=f"loc2_{row.id}"):
-                st.session_state["selected_row"] = row.id
+            if d.button(
+                "Show on artwork",
+                key=f"loc2_{row.id}",
+                width="stretch",
+                help=(
+                    "Draw a red box around this element on the artwork image, "
+                    "so you can see exactly what the designer must change."
+                ),
+            ):
+                locate_on_artwork(state, row)
                 st.rerun()
 
 
-def _save_edits(state, row_id: str) -> None:
-    """Copy the widget values back into the row, logging each change."""
+def _save_edits(state, row_id: str) -> bool:
+    """Copy the widget values back into the row. True if anything changed."""
+    row = state.row(row_id)
+    before = (row.new_value, row.location, row.reason) if row else None
     for field, key in (
         ("new_value", f"new_{row_id}"),
         ("location", f"loc_{row_id}"),
@@ -428,6 +609,8 @@ def _save_edits(state, row_id: str) -> None:
     ):
         if key in st.session_state:
             state.edit_row(row_id, field, st.session_state[key])
+    after = (row.new_value, row.location, row.reason) if row else None
+    return before != after
 
 
 def show_protect_and_open(state) -> None:
@@ -440,13 +623,13 @@ def show_protect_and_open(state) -> None:
     st.subheader("5. Do NOT change")
     st.caption("The designer must leave these exactly as they are.")
     if brief.do_not_change:
-        st.dataframe(protect_to_dataframe(brief), use_container_width=True, hide_index=True)
+        st.dataframe(protect_to_dataframe(brief), width="stretch", hide_index=True)
     else:
         st.info("Nothing recorded as protected yet.")
 
     st.subheader("6. Open items")
     if brief.open_items:
-        st.dataframe(open_items_to_dataframe(brief), use_container_width=True, hide_index=True)
+        st.dataframe(open_items_to_dataframe(brief), width="stretch", hide_index=True)
     else:
         st.success("No open items.")
 
@@ -493,13 +676,17 @@ def show_finalise(state) -> None:
         paths = export_all(brief)
         st.session_state["finalised"] = {k: str(v) for k, v in paths.items()}
         state.log("user", "finalise", detail=f"{len(brief.rows)} rows exported")
+        queue_toast(
+            f"Brief finalised - {len(brief.rows)} rows exported in 4 formats",
+            ":material/task_alt:",
+        )
         st.rerun()
 
     finalised = st.session_state.get("finalised")
     if finalised:
         st.success("Brief finalised.")
         brief = build_brief(state, approved_reflow=st.session_state["approved_reflow"])
-        st.dataframe(rows_to_records(brief), use_container_width=True, hide_index=True)
+        st.dataframe(rows_to_records(brief), width="stretch", hide_index=True)
 
         cols = st.columns(len(finalised))
         for index, (kind, path) in enumerate(finalised.items()):
@@ -508,7 +695,7 @@ def show_finalise(state) -> None:
                     f"Download {kind.upper()}",
                     data=handle.read(),
                     file_name=path.rsplit("/", 1)[-1],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
         if state.rejected_rows():
@@ -518,14 +705,14 @@ def show_finalise(state) -> None:
                         {"row": r.id, "element": r.element, "current": r.current_value}
                         for r in state.rejected_rows()
                     ],
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
 
         with st.expander("Full audit log"):
             st.dataframe(
                 [entry.model_dump() for entry in state.audit],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -535,8 +722,82 @@ def show_finalise(state) -> None:
 # --------------------------------------------------------------------------
 
 
+# Styling. Kept deliberately small and defensive: Streamlit's internal DOM
+# changes between versions, so every rule here is cosmetic. If a selector stops
+# matching, the app still works, it just looks plainer.
+CUSTOM_CSS = """
+<style>
+/* Toasts bottom-right, out of the way of the sidebar and the title. */
+div[data-testid="stToastContainer"] {
+    top: auto !important;
+    bottom: 1.25rem !important;
+    right: 1.25rem !important;
+    left: auto !important;
+}
+
+/* Keep the artwork visible while the review table scrolls past it, so
+   "Show on artwork" has something to show without scrolling back up. */
+@media (min-width: 1200px) {
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:last-child {
+        position: sticky;
+        top: 3.5rem;
+        align-self: flex-start;
+        max-height: calc(100vh - 4.5rem);
+        overflow-y: auto;
+    }
+}
+
+/* Tighter row cards: 16 of them on one page is a lot of vertical space. */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 10px;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stVerticalBlock"] {
+    gap: 0.45rem;
+}
+
+/* Buttons sized consistently, so the four row actions line up. */
+div[data-testid="stHorizontalBlock"] button {
+    white-space: nowrap;
+}
+
+/* Stop long artwork values forcing a horizontal scrollbar. */
+div[data-testid="stTextArea"] textarea { font-size: 0.86rem; }
+</style>
+"""
+
+
+def status_bar(state) -> None:
+    """A one-glance summary, so progress is visible without scrolling."""
+    reviewed = len(state.rows) - len(state.unreviewed_rows())
+    open_questions = len([q for q in state.questions if q.state == "open"])
+
+    a, b, c, d = st.columns(4)
+    a.metric("Brief rows", len(state.rows))
+    b.metric(
+        "Reviewed",
+        f"{reviewed}/{len(state.rows)}",
+        delta=None if reviewed == len(state.rows) else f"{len(state.unreviewed_rows())} left",
+        delta_color="off",
+    )
+    c.metric("Open questions", open_questions)
+    d.metric("Protected", len(state.unchanged))
+
+    if state.rows:
+        st.progress(
+            reviewed / len(state.rows),
+            text=(
+                "All rows reviewed - ready to finalise"
+                if reviewed == len(state.rows)
+                else f"Reviewed {reviewed} of {len(state.rows)} rows"
+            ),
+        )
+
+
 def main() -> None:
     init_state()
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    # Show anything queued by the action that caused this rerun.
+    flush_toasts()
 
     st.title("Artwork Revision Brief Assistant")
     st.caption(
@@ -583,7 +844,10 @@ def main() -> None:
         )
         return
 
-    table_col, art_col = st.columns([3, 2])
+    status_bar(state)
+    st.divider()
+
+    table_col, art_col = st.columns([3, 2], gap="medium")
     with art_col:
         st.subheader("Artwork")
         show_artwork(state)

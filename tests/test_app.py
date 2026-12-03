@@ -1,0 +1,189 @@
+"""UI tests, driven through Streamlit's AppTest harness.
+
+The review UI had no tests at all, which is how a silently-dead button
+("Show on artwork" doing nothing when an element had no coordinates) survived.
+These run the real app in-process with a real analysed session, so they catch
+a UI that throws, a button that does nothing, and feedback that never reaches
+the user.
+
+No API key and no network: the pipeline is run first with the recorded
+replies, and the finished state is injected into the app.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+APP_PATH = str(REPO_ROOT / "app.py")
+
+pytest.importorskip("streamlit", reason="streamlit is needed for the UI tests")
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def analysed_state():
+    """A full Berry Crunch session, built from the recorded replies."""
+    import json
+
+    from src import llm
+    from src.ingest import load_email
+    from src.stages import artwork_inventory, conflicts, email_changes, impact
+
+    recorded = json.loads(
+        (REPO_ROOT / "samples" / "recorded_responses.json").read_text(encoding="utf-8")
+    )
+
+    class Replay:
+        def __call__(self, **kwargs):
+            payload = recorded[kwargs["tool_name"]]
+            if isinstance(payload, list):
+                payload = payload[0]
+            return kwargs["schema_model"].model_validate(copy.deepcopy(payload))
+
+    replay = Replay()
+    originals = {}
+    for module in (llm, email_changes, artwork_inventory, impact, conflicts):
+        originals[module] = module.forced_tool_call
+        module.forced_tool_call = replay
+    try:
+        from src.pipeline import analyse
+
+        state = analyse(
+            str(REPO_ROOT / "samples" / "example_artwork.pdf"),
+            load_email(REPO_ROOT / "samples" / "email.txt"),
+        )
+    finally:
+        for module, original in originals.items():
+            module.forced_tool_call = original
+    return state
+
+
+@pytest.fixture
+def app(analysed_state):
+    """The app, already showing an analysed session."""
+    at = AppTest.from_file(APP_PATH, default_timeout=120)
+    at.session_state["state"] = analysed_state.model_copy(deep=True)
+    at.session_state["approved_reflow"] = False
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+class TestRenders:
+    def test_the_app_renders_without_an_exception(self, app):
+        assert not app.exception
+
+    def test_the_status_bar_summarises_the_session(self, app):
+        labels = [metric.label for metric in app.metric]
+        assert "Brief rows" in labels
+        assert "Reviewed" in labels
+        assert "Open questions" in labels
+        assert "Protected" in labels
+
+    def test_every_row_offers_the_four_actions(self, app):
+        labels = [button.label for button in app.button]
+        for action in ("Accept", "Save edits", "Reject", "Show on artwork"):
+            assert action in labels, f"missing row action: {action}"
+
+
+class TestFeedback:
+    """Every action must say what it did. Silence is what made the UI feel broken."""
+
+    def test_accepting_a_row_shows_a_toast_and_updates_the_row(self, app):
+        accept = [b for b in app.button if b.label == "Accept"][0]
+        accept.click().run()
+
+        assert not app.exception
+        assert [t for t in app.toast if "accepted" in t.value]
+        assert app.session_state["state"].row("R1").status == "accepted"
+
+    def test_rejecting_a_row_says_it_is_excluded(self, app):
+        reject = [b for b in app.button if b.label == "Reject"][0]
+        reject.click().run()
+
+        assert any("rejected" in t.value for t in app.toast)
+        assert app.session_state["state"].row("R1").status == "rejected"
+
+    def test_accept_all_reports_how_many(self, app):
+        bulk = [b for b in app.button if b.label == "Accept all unreviewed"][0]
+        total = len(app.session_state["state"].rows)
+        bulk.click().run()
+
+        assert any(str(total) in t.value and "accepted" in t.value for t in app.toast)
+        assert not app.session_state["state"].unreviewed_rows()
+
+    def test_saving_with_no_change_says_nothing_changed(self, app):
+        save = [b for b in app.button if b.label == "Save edits"][0]
+        save.click().run()
+        assert any("nothing changed" in t.value for t in app.toast)
+
+
+class TestShowOnArtwork:
+    """The button that used to do nothing visible."""
+
+    def test_it_selects_the_row_and_reports_what_happened(self, app):
+        show = [b for b in app.button if b.label == "Show on artwork"][0]
+        show.click().run()
+
+        assert not app.exception
+        assert app.session_state["selected_row"] == "R1"
+        # Whatever the outcome, the user is told something.
+        assert app.toast, "Show on artwork gave no feedback at all"
+
+    def test_it_switches_the_artwork_pane_to_the_element_page(self, app, analysed_state):
+        show = [b for b in app.button if b.label == "Show on artwork"][0]
+        show.click().run()
+
+        row = app.session_state["state"].row("R1")
+        element = app.session_state["state"].inventory.by_id(row.element_id)
+        assert app.session_state["artwork_page"] == element.page
+
+    def test_a_clear_button_appears_once_something_is_highlighted(self, app):
+        show = [b for b in app.button if b.label == "Show on artwork"][0]
+        show.click().run()
+        assert "Clear" in [b.label for b in app.button]
+
+    def test_clearing_removes_the_highlight(self, app):
+        [b for b in app.button if b.label == "Show on artwork"][0].click().run()
+        [b for b in app.button if b.label == "Clear"][0].click().run()
+        assert app.session_state["selected_row"] is None
+
+    def test_an_element_without_coordinates_still_gives_feedback(self, app):
+        """An illustration has no text to match, so no box can be drawn - the
+        old code just did nothing at all and looked broken."""
+        state = app.session_state["state"]
+        no_box = next(
+            (
+                r
+                for r in state.rows
+                if (e := state.inventory.by_id(r.element_id)) is not None and not e.bbox
+            ),
+            None,
+        )
+        assert no_box is not None, "fixture should contain an illustration row"
+
+        # Driven through the real button, by its key, inside the app runtime.
+        app.button(key=f"loc2_{no_box.id}").click().run()
+
+        assert not app.exception
+        assert app.toast, "no feedback for an element with no coordinates"
+        message = " ".join(t.value for t in app.toast)
+        assert no_box.id in message
+        assert "coordinates" in message or "flat image" in message
+
+
+class TestToastQueue:
+    """Toasts are queued rather than shown directly, because a toast emitted
+    just before st.rerun() never reaches the browser."""
+
+    def test_a_queued_toast_survives_the_rerun_that_follows(self, app):
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        assert app.toast, "the toast was lost across the rerun"
+
+    def test_the_queue_is_emptied_once_shown(self, app):
+        [b for b in app.button if b.label == "Accept"][0].click().run()
+        assert not app.session_state.get("_toasts")

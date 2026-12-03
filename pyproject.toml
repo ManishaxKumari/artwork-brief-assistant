@@ -15,3 +15,6 @@ filterwarnings = [
     # PyMuPDF >= 1.25 renames `fitz` to `pymupdf`; src/ingest.py handles both.
     "ignore:.*fitz.*:FutureWarning",
 ]
+# Streamlit's AppTest harness logs these on every run; they are expected and
+# say nothing about the app under test.
+log_cli = false

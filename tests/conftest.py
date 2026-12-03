@@ -187,3 +187,18 @@ def wire_berry(
         fake_llm.set("report_questions", berry_questions)
 
     return wire
+
+
+@pytest.fixture(autouse=True)
+def quieten_streamlit_logs(caplog):
+    """Streamlit's AppTest harness logs a 'missing ScriptRunContext' warning on
+    every run. It is expected in a test harness and says nothing about the app,
+    so it is kept out of the suite's output."""
+    import logging
+
+    for name in (
+        "streamlit.runtime.scriptrunner_utils.script_run_context",
+        "streamlit.runtime.state.session_state_proxy",
+        "streamlit.runtime.caching.cache_data_api",
+    ):
+        logging.getLogger(name).setLevel(logging.ERROR)
