@@ -36,6 +36,7 @@ from src.models import (
     ProtectCheck,
     ProtectedElement,
     RevisionCheckReport,
+    RoundComparison,
     RowCheck,
     TextHit,
     TextSpan,
@@ -512,3 +513,39 @@ def find_unrequested_changes(
                         )
                     )
     return changes
+
+
+# --------------------------------------------------------------------------
+# Revision rounds: what was fixed since the last round
+# --------------------------------------------------------------------------
+
+
+def attention_items(report: RevisionCheckReport) -> dict[str, str]:
+    """Everything in a report that needs the user's attention, by a stable key.
+
+    The key identifies the item across rounds (a row id, a protected element,
+    the exact text of an unrequested change or a pack finding); the value is
+    the plain label shown to the user.
+    """
+    items: dict[str, str] = {}
+    for check in report.rows:
+        if check.verdict in ("missed", "partly_done"):
+            items[f"row:{check.row_id}"] = f"{check.row_id} {check.element}"
+    for item in report.protected:
+        if item.verdict == "changed":
+            items[f"protected:{item.element}"] = f"Do not change: {item.element}"
+    for change in report.unrequested:
+        items[f"unrequested:{change.kind}:{change.text}"] = f"Nobody asked for this ({change.kind}): {change.text}"
+    for finding in report.pack_checks.findings:
+        items[f"pack:{finding.title}:{finding.detail}"] = f"Pack check: {finding.title}"
+    return items
+
+
+def compare_rounds(previous: RevisionCheckReport, current: RevisionCheckReport) -> RoundComparison:
+    """Fixed, still open, and new problems between two rounds. Pure, no model call."""
+    before, after = attention_items(previous), attention_items(current)
+    return RoundComparison(
+        fixed=[label for key, label in before.items() if key not in after],
+        still_open=[label for key, label in after.items() if key in before],
+        new_problems=[label for key, label in after.items() if key not in before],
+    )

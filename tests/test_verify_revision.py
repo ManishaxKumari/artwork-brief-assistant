@@ -421,3 +421,33 @@ class TestPosition:
         report = check_revision(sample_brief(), artwork, revised_good)
         assert not any(c.moved for c in report.rows)
         assert report.problems() == []
+
+
+# --------------------------------------------------------------------------
+# #4 Revision rounds
+# --------------------------------------------------------------------------
+
+
+from src.stages.verify_revision import attention_items, compare_rounds  # noqa: E402
+
+
+class TestRounds:
+    def test_mistakes_then_good_is_mostly_fixed(self, artwork, revised_mistakes, revised_good):
+        round_1 = check_revision(sample_brief(), artwork, revised_mistakes)
+        round_2 = check_revision(sample_brief(), artwork, revised_good)
+        comparison = compare_rounds(round_1, round_2)
+        assert "R4 Honey claim (front)" in comparison.fixed
+        assert "Do not change: High in fibre claim" in comparison.fixed
+        assert comparison.still_open == ["Pack check: The number of servings does not fit the pack weight"]
+        # Fixing the header to 600 g exposed per-pack figures never recalculated.
+        assert len(comparison.new_problems) == 1 and "per pack (600 g)" in comparison.new_problems[0]
+
+    def test_the_same_revision_twice_fixes_nothing_and_breaks_nothing(self, artwork, revised_mistakes):
+        report = check_revision(sample_brief(), artwork, revised_mistakes)
+        comparison = compare_rounds(report, report)
+        assert comparison.fixed == [] and comparison.new_problems == []
+        assert len(comparison.still_open) == len(attention_items(report))
+
+    def test_attention_items_cover_every_kind_of_problem(self, artwork, revised_mistakes):
+        keys = attention_items(check_revision(sample_brief(), artwork, revised_mistakes)).keys()
+        assert {k.split(":")[0] for k in keys} == {"row", "protected", "pack"}

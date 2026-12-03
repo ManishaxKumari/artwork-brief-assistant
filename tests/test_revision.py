@@ -103,3 +103,11 @@ class TestUnrequestedInTheReport:
         text = format_report(report)
         assert "CHANGES NOBODY ASKED FOR (2)" in text
         assert summary_line(report).startswith("2 change(s) nobody asked for")
+
+
+class TestRoundsOnTheCommandLine:
+    def test_two_revisions_are_compared_as_rounds(self, capsys):
+        _main(["x", str(SAMPLE_BRIEF), str(ORIGINAL), str(MISTAKES), str(GOOD)])
+        out = capsys.readouterr().out
+        assert "ROUND 2 COMPARED WITH ROUND 1" in out
+        assert "  Fixed (4)" in out and "  Still open (1)" in out and "  New this round (1)" in out

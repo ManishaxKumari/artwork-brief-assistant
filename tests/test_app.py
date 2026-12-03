@@ -394,3 +394,23 @@ class TestPicturePanel:
         at.button(key="picture_show_0").click().run()
         assert not at.exception
         assert at.session_state["revision_highlight"]["label"] == "picture area 1"
+
+
+class TestRevisionRounds:
+    def test_a_second_check_is_round_2_and_compared_with_round_1(self, analysed_state):
+        at = AppTest.from_file(APP_PATH, default_timeout=120)
+        at.session_state["state"] = analysed_state.model_copy(deep=True)
+        at.session_state["approved_reflow"] = False
+        at.run()
+        at.checkbox(key="continue_with_open").check().run()
+        [b for b in at.button if b.label == "Sign off all"][0].click().run()
+        [b for b in at.button if b.label == "Finalise and export"][0].click().run()
+        for name in ("example_artwork_v2_mistakes.pdf", "example_artwork_v2_good.pdf"):
+            at.file_uploader(key="revised_upload").upload(name, (REPO_ROOT / "samples" / name).read_bytes())
+            at.run()
+            at.button(key="check_revision").click().run()
+        assert not at.exception
+        assert len(at.session_state["revision_rounds"]) == 2
+        text = " ".join(m.value for m in at.markdown)
+        assert "Round 2:" in text and "Round 2 compared with round 1" in text
+        assert "Fixed (4)" in text

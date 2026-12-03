@@ -440,6 +440,14 @@ class RevisionCheckReport(BaseModel):
         return [c for c in [*self.rows, *self.protected] if c.verdict in bad]
 
 
+class RoundComparison(BaseModel):
+    """What changed between two rounds of the agency's revisions."""
+
+    fixed: list[str] = Field(default_factory=list, description="Needed attention last round, fine now")
+    still_open: list[str] = Field(default_factory=list, description="Needed attention in both rounds")
+    new_problems: list[str] = Field(default_factory=list, description="Fine last round, wrong now")
+
+
 # --------------------------------------------------------------------------
 # Audit trail
 # --------------------------------------------------------------------------

@@ -7,6 +7,10 @@ into text and a table for the terminal, the UI and a CSV download.
 Run:
     python -m src.revision <brief.json> <original artwork> <revised artwork> [--csv out.csv]
 
+Several revised artworks, oldest first, are checked as rounds: the full report
+is printed for the latest, plus what was fixed, is still open and is new since
+each previous round.
+
 No API key needed: the check makes no model call. The exit code is 1 when
 anything needs attention (missed, partly done, or changed without being
 asked), so a script can stop on it.
@@ -22,8 +26,8 @@ import pandas as pd
 from src.brief import load_json
 from src.checks import format_pack_checks
 from src.ingest import load_artwork
-from src.models import RevisionCheckReport
-from src.stages.verify_revision import check_revision
+from src.models import RevisionCheckReport, RoundComparison
+from src.stages.verify_revision import check_revision, compare_rounds
 
 # Plain words for each verdict, in the order the summary line lists them.
 VERDICT_LABELS: dict[str, str] = {
@@ -139,6 +143,19 @@ def format_report(report: RevisionCheckReport) -> str:
     return "\n".join(lines)
 
 
+def format_round_comparison(comparison: RoundComparison, round_number: int) -> str:
+    """What round N fixed, left open and broke, compared with round N-1."""
+    lines = [f"ROUND {round_number} COMPARED WITH ROUND {round_number - 1}"]
+    for title, labels in (
+        ("Fixed", comparison.fixed),
+        ("Still open", comparison.still_open),
+        ("New this round", comparison.new_problems),
+    ):
+        lines.append(f"  {title} ({len(labels)})")
+        lines += [f"    - {label}" for label in labels]
+    return "\n".join(lines)
+
+
 def _main(argv: list[str]) -> int:
     args = argv[1:]
     csv_path: Path | None = None
@@ -149,16 +166,21 @@ def _main(argv: list[str]) -> int:
             return 2
         csv_path = Path(args[at + 1])
         args = args[:at] + args[at + 2 :]
-    if len(args) != 3:
+    if len(args) < 3:
         print(
             "usage: python -m src.revision <brief.json> <original artwork> "
-            "<revised artwork> [--csv out.csv]"
+            "<revised artwork> [more revised artworks, oldest first] [--csv out.csv]"
         )
         return 2
 
     brief = load_json(args[0])
-    report = check_revision(brief, load_artwork(args[1]), load_artwork(args[2]))
+    original = load_artwork(args[1])
+    reports = [check_revision(brief, original, load_artwork(path)) for path in args[2:]]
+    report = reports[-1]
     print(format_report(report))
+    for number in range(1, len(reports)):
+        print("")
+        print(format_round_comparison(compare_rounds(reports[number - 1], reports[number]), number + 1))
     if csv_path:
         to_dataframe(report).to_csv(csv_path, index=False)
         print(f"\nSaved the report table to {csv_path}")

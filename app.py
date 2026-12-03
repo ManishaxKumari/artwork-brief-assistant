@@ -51,7 +51,7 @@ from src.revision import to_dataframe as to_revision_dataframe
 from src.stages.impact import coverage_report
 from src.stages.pack_checks import CHECK_LABELS
 from src.stages.qa import apply_answer, defer_question, skip_question
-from src.stages.verify_revision import check_revision
+from src.stages.verify_revision import check_revision, compare_rounds
 
 st.set_page_config(page_title="Artwork Revision Brief Assistant", layout="wide")
 
@@ -104,6 +104,7 @@ REVISION_KEYS = (
     "revision_name",
     "revision_highlight",
     "revision_error",
+    "revision_rounds",
 )
 
 
@@ -914,6 +915,10 @@ def run_revision_check(state, data: bytes, name: str) -> None:
     brief = build_brief(state, approved_reflow=st.session_state["approved_reflow"])
     report = check_revision(brief, state.artwork, revised)
     st.session_state["revision_report"] = report
+    # Every check is one round; keep them all so round N can be compared with N-1.
+    rounds = st.session_state.get("revision_rounds") or []
+    rounds.append({"name": name, "report": report})
+    st.session_state["revision_rounds"] = rounds
     st.session_state["revised_artwork"] = revised
     st.session_state["revision_name"] = name
     st.session_state["revision_highlight"] = None
@@ -1010,6 +1015,23 @@ def show_picture_changes(report) -> None:
                 st.rerun()
 
 
+def show_round_comparison(previous: dict, current: dict, number: int) -> None:
+    """What this round fixed, left open and broke, compared with the last one."""
+    comparison = compare_rounds(previous["report"], current["report"])
+    with st.container(border=True):
+        st.markdown(f"**Round {number} compared with round {number - 1}** ({previous['name']})")
+        fixed, still, new = st.columns(3)
+        for column, title, labels, icon in (
+            (fixed, "Fixed", comparison.fixed, ":material/check_circle:"),
+            (still, "Still open", comparison.still_open, ":material/pending:"),
+            (new, "New this round", comparison.new_problems, ":material/error:"),
+        ):
+            with column:
+                st.markdown(f"{icon} **{title} ({len(labels)})**")
+                for label in labels:
+                    st.caption(label)
+
+
 def show_revision_check(state) -> None:
     """Section 8: upload the agency's revision and check it against the brief."""
     if not st.session_state.get("finalised"):
@@ -1043,7 +1065,10 @@ def show_revision_check(state) -> None:
     if report is None:
         return
 
-    st.markdown(f"**Checked:** {st.session_state.get('revision_name', '')}")
+    rounds = st.session_state.get("revision_rounds") or []
+    st.markdown(f"**Round {len(rounds)}:** {st.session_state.get('revision_name', '')}")
+    if len(rounds) > 1:
+        show_round_comparison(rounds[-2], rounds[-1], len(rounds))
     st.caption(summary_line(report))
     if not report.revised_has_live_text:
         st.warning(
