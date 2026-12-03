@@ -400,6 +400,13 @@ class UnrequestedChange(BaseModel):
     )
 
 
+class PictureChange(BaseModel):
+    """An area outside all text where the revised page's pixels differ from the original's."""
+
+    page: int
+    bbox: list[float] = Field(..., description="[x0, y0, x1, y1] in PDF points, origin top-left")
+
+
 class RevisionCheckReport(BaseModel):
     """Everything the revision check found. Built without any model call."""
 
@@ -412,6 +419,12 @@ class RevisionCheckReport(BaseModel):
     )
     unrequested: list[UnrequestedChange] = Field(
         default_factory=list, description="Text changes that no brief row explains"
+    )
+    pictures_compared: bool = Field(
+        False, description="False when the two artworks could not be compared pixel by pixel"
+    )
+    picture_changes: list[PictureChange] = Field(
+        default_factory=list, description="Areas outside the text whose pixels changed"
     )
 
     def counts(self) -> dict[str, int]:

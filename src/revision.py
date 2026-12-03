@@ -114,6 +114,18 @@ def format_report(report: RevisionCheckReport) -> str:
     for change in report.unrequested:
         lines.append(f"  [{change.kind.capitalize()}] page {change.page}: {change.context}")
 
+    # Areas outside the text whose pixels changed (pictures, barcode bars).
+    lines.append("")
+    if not report.pictures_compared:
+        lines.append("PICTURE CHANGES: not compared (the two files cannot be matched pixel for pixel)")
+    else:
+        lines.append(f"PICTURE CHANGES ({len(report.picture_changes)})")
+        if not report.picture_changes:
+            lines.append("  None - no picture changed outside the text.")
+        for change in report.picture_changes:
+            box = ", ".join(f"{v:.0f}" for v in change.bbox)
+            lines.append(f"  page {change.page}, area [{box}] pt")
+
     # The revision must also add up on its own (barcode digit, weights, ...).
     lines.append("")
     lines.append(format_pack_checks(report.pack_checks))

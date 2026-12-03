@@ -6,6 +6,8 @@ anthropic>=0.40.0
 google-genai>=3.6.0
 pymupdf>=1.24.0
 pillow>=10.2.0
+# Picture comparison in the revision check (pandas already pulls it in).
+numpy>=1.26.0
 pydantic>=2.6.0
 # 1.50+: `width=` replaced `use_container_width`, which is past its removal date.
 streamlit>=1.50.0

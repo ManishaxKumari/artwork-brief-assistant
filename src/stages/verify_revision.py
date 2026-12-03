@@ -43,6 +43,7 @@ from src.models import (
 )
 from src.normalise import normalise, value_is_grounded
 from src.stages.pack_checks import run_pack_checks
+from src.stages.picture_diff import compare_page
 
 NO_TEXT_LAYER = (
     "The revised artwork has no live text layer (a flat image), so nothing can "
@@ -356,7 +357,67 @@ def check_revision(brief: Brief, original: Artwork, revised: Artwork) -> Revisio
         report.protected.append(check_protected(item, original, revised))
     if original.has_live_text and revised.has_live_text:
         report.unrequested = find_unrequested_changes(brief, original, revised)
+    _compare_pictures(report, brief, original, revised)
     return report
+
+
+# --------------------------------------------------------------------------
+# Pictures: what text matching cannot see
+# --------------------------------------------------------------------------
+
+
+def _compare_pictures(report: RevisionCheckReport, brief: Brief, original: Artwork, revised: Artwork) -> None:
+    """Compare the renders outside the text, and use that to settle picture items.
+
+    The pixel comparison says WHERE pictures changed, never what changed. So
+    it is only used to rule things out:
+      * a picture row ("Remove the honey drop") on a page where NO picture
+        changed cannot have been done -> missed
+      * a protected picture on a pack where NO picture changed anywhere is
+        untouched -> unchanged
+    Otherwise the item stays "check by eye", now pointing at the changed areas.
+    """
+    if len(original.pages) != len(revised.pages):
+        return
+    changes = []
+    for before, after in zip(original.pages, revised.pages):
+        page_changes = compare_page(before, after)
+        if page_changes is None:
+            return  # cannot compare: leave every picture item to the eye
+        changes += page_changes
+    report.pictures_compared = True
+    report.picture_changes = changes
+
+    rows = {row.id: row for row in brief.rows}
+    for check in report.rows:
+        if check.evidence != NOT_TEXT_ON_ORIGINAL:
+            continue
+        page = rows[check.row_id].page if check.row_id in rows else None
+        on_page = [c for c in changes if page is None or c.page == page]
+        if not on_page:
+            check.verdict = "missed"
+            check.evidence = (
+                "This is a picture, and no picture on the page changed between the original "
+                "and the revision - so it has not been changed as the brief asks."
+            )
+        else:
+            check.evidence = (
+                f"This is a picture. {len(on_page)} picture area(s) changed on the page - "
+                "check by eye that this is one of them."
+            )
+            check.old_value_hits = [TextHit(page=c.page, bbox=c.bbox) for c in on_page]
+
+    for item in report.protected:
+        if item.evidence != NOT_TEXT_ON_ORIGINAL:
+            continue
+        if not changes:
+            item.verdict = "unchanged"
+            item.evidence = "This is a picture, and no picture anywhere on the pack changed."
+        else:
+            item.evidence = (
+                f"This is a picture. {len(changes)} picture area(s) changed on the pack - "
+                "check by eye that this item is not one of them."
+            )
 
 
 # --------------------------------------------------------------------------

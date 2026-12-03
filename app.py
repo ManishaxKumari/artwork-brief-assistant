@@ -978,6 +978,38 @@ def show_unrequested(report) -> None:
                     st.rerun()
 
 
+def show_picture_changes(report) -> None:
+    """Areas outside the text whose pixels changed: pictures, barcode bars."""
+    if not report.pictures_compared:
+        st.caption(
+            "Pictures were not compared: the two files cannot be matched pixel for pixel "
+            "(different page sizes or a missing render)."
+        )
+        return
+    changes = report.picture_changes
+    label = "Picture changes - " + (f"{len(changes)} area(s)" if changes else "none")
+    with st.expander(label, expanded=bool(changes), icon=":material/image:"):
+        st.caption(
+            "Areas outside all text where the revision's pixels differ from the original's. "
+            "This says where something changed, not what - look at each one."
+        )
+        if not changes:
+            st.success("No picture changed anywhere outside the text.")
+        for index, change in enumerate(changes):
+            if st.button(
+                f"Show area {index + 1} (page {change.page})",
+                icon=":material/my_location:",
+                key=f"picture_show_{index}",
+            ):
+                st.session_state["revision_highlight"] = {
+                    "page": change.page,
+                    "bbox": change.bbox,
+                    "label": f"picture area {index + 1}",
+                }
+                queue_toast(f"Picture area {index + 1} boxed on the revision", ":material/my_location:")
+                st.rerun()
+
+
 def show_revision_check(state) -> None:
     """Section 8: upload the agency's revision and check it against the brief."""
     if not st.session_state.get("finalised"):
@@ -1071,6 +1103,7 @@ def show_revision_check(state) -> None:
         )
 
     show_unrequested(report)
+    show_picture_changes(report)
     show_pack_checks(report.pack_checks, "the revision")
 
     st.dataframe(
