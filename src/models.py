@@ -30,6 +30,7 @@ class TextSpan(BaseModel):
         ..., description="[x0, y0, x1, y1] in PDF points, origin top-left"
     )
     page: int
+    bold: bool = Field(False, description="Set in a bold font (used to check allergen emphasis)")
 
 
 class Page(BaseModel):

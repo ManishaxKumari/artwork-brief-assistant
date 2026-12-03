@@ -12,6 +12,7 @@ from src.brief import collect_open_items
 from src.checks import _main, format_pack_checks
 from src.models import Artwork, Page, PackFinding, TextSpan
 from src.stages.pack_checks import (
+    check_allergen_emphasis,
     check_barcodes,
     check_ingredient_percentages,
     check_net_weight,
@@ -20,6 +21,7 @@ from src.stages.pack_checks import (
     split_top_level,
     gtin_check_digit,
     is_valid_gtin,
+    load_allergen_words,
     run_pack_checks,
 )
 from src.state import SessionState
@@ -290,6 +292,77 @@ class TestNutrition:
 
 
 # --------------------------------------------------------------------------
+# #12 Allergen emphasis
+# --------------------------------------------------------------------------
+
+
+def spans_artwork(*spans: tuple[str, bool]) -> Artwork:
+    """One page from (text, bold) pairs, laid out left to right on one line."""
+    built = [
+        TextSpan(text=text, bbox=[10.0 + 80 * i, 0.0, 80.0 + 80 * i, 10.0], page=1, bold=bold)
+        for i, (text, bold) in enumerate(spans)
+    ]
+    return Artwork(
+        path="t.pdf", file_kind="pdf",
+        pages=[Page(number=1, png_base64="", width_px=0, height_px=0, spans=built)],
+    )
+
+
+class TestAllergenWords:
+    def test_the_knowledge_file_is_parsed(self):
+        words = load_allergen_words()
+        assert words["almonds"] == "Nuts"
+        assert words["milk"] == "Milk"
+        assert words["brazil nuts"] == "Nuts"
+
+    def test_the_format_is_data(self):
+        assert load_allergen_words("# heading\n- Seeds: poppy, chia\nnot a line") == {
+            "poppy": "Seeds",
+            "chia": "Seeds",
+        }
+
+
+class TestAllergenEmphasis:
+    def test_allergens_in_capitals_pass(self):
+        art = make_artwork("INGREDIENTS: Wholegrain OAT flakes (58%), ALMONDS (4%), Rice flour.")
+        assert check_allergen_emphasis(art) == []
+
+    def test_an_allergen_in_a_bold_span_passes(self):
+        art = spans_artwork(("INGREDIENTS: Oat flakes, skimmed", False), ("milk", True), ("powder, salt.", False))
+        # "Oat" is neither bold nor capitals - only that one is reported.
+        findings = check_allergen_emphasis(art)
+        assert len(findings) == 1
+        assert findings[0].detail.startswith('"Oat" (Cereals containing gluten) is printed like the rest')
+
+    def test_plain_allergens_are_listed_once_each(self):
+        art = make_artwork("INGREDIENTS: Sugar, milk powder, hazelnuts, cocoa, milk fat.")
+        findings = check_allergen_emphasis(art)
+        assert [f.title for f in findings] == ["Allergens in the ingredients list are not emphasised"]
+        assert '"milk", "hazelnuts" (Milk, Nuts) are printed like the rest' in findings[0].detail
+
+    def test_only_whole_words_count(self):
+        # "goats" is not "oats"; "Eggplant" is not "egg".
+        assert check_allergen_emphasis(make_artwork("INGREDIENTS: goats cheese flavour, Eggplant.")) != []
+        assert "oats" not in check_allergen_emphasis(make_artwork("INGREDIENTS: goats cheese flavour."))[0].detail
+        assert check_allergen_emphasis(make_artwork("INGREDIENTS: Eggplant, rice.")) == []
+
+    def test_text_outside_the_ingredients_list_is_ignored(self):
+        # The brand name says "Fish"; the allergen statement says "nuts".
+        art = make_artwork("Dancing Fish Granola Co.", "INGREDIENTS: OATS, rice.", "May contain other nuts.")
+        assert check_allergen_emphasis(art) == []
+
+    def test_the_sample_pack_emphasises_its_allergens(self, artwork):
+        assert check_allergen_emphasis(artwork) == []
+
+
+class TestBoldFromIngest:
+    def test_bold_spans_are_marked_on_the_sample(self, artwork):
+        bold = {s.text for s in artwork.pages[0].spans if s.bold}
+        assert "INGREDIENTS" in bold and "BERRY CRUNCH" in bold
+        assert "(16.9 oz)" not in bold
+
+
+# --------------------------------------------------------------------------
 # The stage as a whole
 # --------------------------------------------------------------------------
 
@@ -302,7 +375,9 @@ class TestRunPackChecks:
 
     def test_the_sample_pack_adds_up(self, artwork):
         report = run_pack_checks(artwork)
-        assert report.checks_run == ["barcode", "ingredient_percentages", "net_weight", "nutrition"]
+        assert report.checks_run == [
+            "barcode", "ingredient_percentages", "net_weight", "nutrition", "allergen_emphasis"
+        ]
         assert report.findings == []
 
     def test_findings_become_numbered_open_items(self):

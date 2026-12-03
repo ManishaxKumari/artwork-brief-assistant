@@ -73,6 +73,19 @@ def to_png_base64(image: Image.Image) -> tuple[str, int, int]:
 # --------------------------------------------------------------------------
 
 
+# PyMuPDF's span "flags" bit for bold text.
+_BOLD_FLAG = 16
+
+
+def _is_bold(span: dict) -> bool:
+    """True when PyMuPDF reports the span as bold, by flag or by font name.
+
+    Some PDFs set the flag, others only name the font ("Helvetica-Bold"), so
+    both are checked.
+    """
+    return bool(span.get("flags", 0) & _BOLD_FLAG) or "bold" in str(span.get("font", "")).lower()
+
+
 def _load_pdf(path: Path) -> list[Page]:
     pages: list[Page] = []
     with pymupdf.open(path) as doc:
@@ -101,6 +114,7 @@ def _load_pdf(path: Path) -> list[Page]:
                                 text=text,
                                 bbox=[float(x0), float(y0), float(x1), float(y1)],
                                 page=index + 1,
+                                bold=_is_bold(span),
                             )
                         )
 

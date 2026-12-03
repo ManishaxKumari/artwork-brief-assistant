@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from pathlib import Path
 
-from src.models import Artwork, Page, PackCheckReport, PackFinding
+from src.models import Artwork, Page, PackCheckReport, PackFinding, TextSpan
 from src.normalise import grams_to_oz
 
 # Plain names for each check, in the order they run. Shown in the UI and CLI.
@@ -29,6 +30,7 @@ CHECK_LABELS: dict[str, str] = {
     "ingredient_percentages": "Ingredient percentages",
     "net_weight": "Net weight, ounces and servings",
     "nutrition": "Nutrition panel arithmetic",
+    "allergen_emphasis": "Allergen emphasis",
 }
 
 
@@ -108,9 +110,30 @@ _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 SMALL_INGREDIENT_PERCENT = 2.0
 
 
-def page_text(page) -> str:
+def joined_spans(page: Page) -> tuple[str, list[tuple[int, int, TextSpan]]]:
+    """The page's live text joined with single spaces, plus where each span sits in it.
+
+    Case is kept (the allergen check needs it). The positions let a match in
+    the joined text be traced back to its span - and so to its bbox and font.
+    """
+    parts: list[str] = []
+    placed: list[tuple[int, int, TextSpan]] = []
+    pos = 0
+    for span in page.spans:
+        text = span.text.strip()
+        if not text:
+            continue
+        if parts:
+            pos += 1  # the joining space
+        placed.append((pos, pos + len(text), span))
+        parts.append(text)
+        pos += len(text)
+    return " ".join(parts), placed
+
+
+def page_text(page: Page) -> str:
     """The page's live text, spans joined with single spaces (case kept)."""
-    return " ".join(span.text.strip() for span in page.spans if span.text.strip())
+    return joined_spans(page)[0]
 
 
 def split_top_level(ingredients: str) -> list[str]:
@@ -443,6 +466,78 @@ def check_nutrition(artwork: Artwork) -> list[PackFinding]:
 
 
 # --------------------------------------------------------------------------
+# Allergen emphasis
+# --------------------------------------------------------------------------
+
+_ALLERGENS_PATH = Path(__file__).resolve().parent.parent / "knowledge" / "allergens.md"
+
+
+def load_allergen_words(text: str | None = None) -> dict[str, str]:
+    """Every allergen word -> its group, read from src/knowledge/allergens.md.
+
+    Data, not code: lines look like "- Milk: milk, butter, cream". Pass `text`
+    to parse something else (the tests do).
+    """
+    if text is None:
+        text = _ALLERGENS_PATH.read_text(encoding="utf-8")
+    words: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.startswith("- ") or ":" not in line:
+            continue
+        group, listed = line[2:].split(":", 1)
+        for word in listed.split(","):
+            if word.strip():
+                words[word.strip().lower()] = group.strip()
+    return words
+
+
+def check_allergen_emphasis(artwork: Artwork) -> list[PackFinding]:
+    """Every allergen in the ingredients list must stand out: bold or CAPITALS.
+
+    A word counts as emphasised when it is printed in capitals, or when the
+    span it sits in is set in a bold font. Common UK/EU labelling practice,
+    not a legal verdict - see src/knowledge/allergens.md.
+    """
+    words = load_allergen_words()
+    # Longest first, so "brazil nuts" wins over "nuts"-like shorter entries.
+    alternatives = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    pattern = re.compile(rf"\b(?:{alternatives})\b", re.IGNORECASE)
+
+    findings: list[PackFinding] = []
+    for page in artwork.pages:
+        text, placed = joined_spans(page)
+        for ingredients in _INGREDIENTS_PATTERN.finditer(text):
+            offset = ingredients.start("list")
+            plain: list[str] = []
+            for match in pattern.finditer(ingredients.group("list")):
+                at = offset + match.start()
+                span = next((sp for start, end, sp in placed if start <= at < end), None)
+                if match.group(0).isupper() or (span is not None and span.bold):
+                    continue
+                if match.group(0) not in plain:
+                    plain.append(match.group(0))
+            if plain:
+                groups = sorted({words[w.lower()] for w in plain})
+                listed = ", ".join(f'"{w}"' for w in plain)
+                findings.append(
+                    PackFinding(
+                        check="allergen_emphasis",
+                        title="Allergens in the ingredients list are not emphasised",
+                        detail=(
+                            f"{listed} ({', '.join(groups)}) "
+                            f"{'is' if len(plain) == 1 else 'are'} printed like the rest of the list. "
+                            "Allergens should stand out - in bold or in capitals."
+                        ),
+                        page=page.number,
+                        bbox=next(
+                            (sp.bbox for start, end, sp in placed if start <= offset < end), None
+                        ),
+                    )
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------
 # Running the checks
 # --------------------------------------------------------------------------
 
@@ -452,6 +547,7 @@ CHECKS: dict[str, Callable[[Artwork], list[PackFinding]]] = {
     "ingredient_percentages": check_ingredient_percentages,
     "net_weight": check_net_weight,
     "nutrition": check_nutrition,
+    "allergen_emphasis": check_allergen_emphasis,
 }
 
 
